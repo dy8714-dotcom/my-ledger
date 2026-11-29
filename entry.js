@@ -1,20 +1,20 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I11j";
-import { downloadFullBackup } from "./backup.js?v=0.2I11j";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I11j";
-import { printSelectedOnly } from "./print.js?v=0.2I11j";
-import { kindChip } from "./kinds.js?v=0.2I11j";
-import { renderRecBanner } from "./recurring.js?v=0.2I11j";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I11j";
-import { askClosedConfirm } from "./monthend.js?v=0.2I11j";
-import { isClosed } from "./state.js?v=0.2I11j";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I11k";
+import { downloadFullBackup } from "./backup.js?v=0.2I11k";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I11k";
+import { printSelectedOnly } from "./print.js?v=0.2I11k";
+import { kindChip } from "./kinds.js?v=0.2I11k";
+import { renderRecBanner } from "./recurring.js?v=0.2I11k";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I11k";
+import { askClosedConfirm } from "./monthend.js?v=0.2I11k";
+import { isClosed } from "./state.js?v=0.2I11k";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I11j";
-import { candidates, relevantNos } from "./settle.js?v=0.2I11j";
-import { createCombo } from "./combo.js?v=0.2I11j";
+  from "./util.js?v=0.2I11k";
+import { candidates, relevantNos } from "./settle.js?v=0.2I11k";
+import { createCombo } from "./combo.js?v=0.2I11k";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I11j";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I11k";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -1369,6 +1369,12 @@ function voucherText(vo) {
 }
 
 // プレビュー用の日付の帯（例：11/12（木））
+// 登録前プレビューの表（売上帳簿からも使う）
+export function previewTableHtml(vo) {
+  return `<div class="tablewrap"><table class="tbl prev">
+        <thead><tr><th>伝番</th><th>税率</th><th>借方</th><th>貸方</th><th>分野</th><th>取引先</th><th>摘要</th><th class="amt">金額</th><th>印</th></tr></thead>
+        <tbody>${dayBand(vo.date)}${voucherRows(vo, false)}</tbody></table></div>`;
+}
 function dayBand(date) {
   const wd = new Date(date + "T00:00:00").getDay();
   const wdc = wd === 6 ? "sat" : wd === 0 ? "sun" : "";

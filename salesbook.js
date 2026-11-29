@@ -1,10 +1,11 @@
 // 売上帳簿（手順I11j）：売上の記帳（売掛金・前受金・小口現金の自動振り分け）／売掛金の入金／前受金の精算／取引先ごとの設定
-import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I11j";
-import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I11j";
+import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I11k";
+import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I11k";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { partyBalances } from "./settle.js?v=0.2I11j";
-import { shiftBusiness } from "./holidays.js?v=0.2I11j";
-import { askClosedConfirm } from "./monthend.js?v=0.2I11j";
+import { partyBalancesAuto } from "./settle.js?v=0.2I11k";
+import { shiftBusiness } from "./holidays.js?v=0.2I11k";
+import { askClosedConfirm } from "./monthend.js?v=0.2I11k";
+import { previewTableHtml } from "./entry.js?v=0.2I11k";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 const fmtMD = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8, 10), 10)}`;
@@ -92,8 +93,32 @@ export function payDateOf(item, close) {
   return shiftBusiness(addDays(close, item.payN || 0), "next");
 }
 const upTo = (list, date) => list.filter((v) => !v.deleted && v.date <= date);
+// 取引先ごとの残高（基準月の扱いは settle.js の partyBalancesAuto と同じ）
+export function balancesByParty(list, no, date) {
+  return partyBalancesAuto(upTo(list, date), no);
+}
 export function balanceOf(list, no, partyId, date) {
-  return partyBalances(upTo(list, date), no)[partyId] || 0;
+  return balancesByParty(list, no, date)[partyId] || 0;
+}
+// 科目全体の残高（試算表と同じ：取引先が付いていない分も含む）
+export function totalBalance(list, no, date) {
+  const a = accByNo(no); if (!a) return 0;
+  const sign = a.kind === "asset" ? 1 : -1;
+  return upTo(list, date).reduce((s, v) => s + (v.lines || []).filter((l) => l.accId === a.id).reduce((x, l) => x + (l.side === "debit" ? 1 : -1) * sign * (l.amount || 0), 0), 0);
+}
+// 売上額（48 売上の貸方−借方）：今月（月度）と今年。partyId を空にすると全体
+export function salesTotals(list, partyId, date) {
+  const a = accByNo(48); if (!a) return { month: 0, year: 0 };
+  const month = monthOf(date), year = date.slice(0, 4);
+  let m = 0, y = 0;
+  list.forEach((v) => {
+    if (v.deleted || v.date > date || (partyId && v.partyId !== partyId)) return;
+    const amt = (v.lines || []).filter((l) => l.accId === a.id).reduce((x, l) => x + (l.side === "credit" ? 1 : -1) * (l.amount || 0), 0);
+    if (!amt) return;
+    if (v.date.slice(0, 4) === year) y += amt;
+    if (v.month === month) m += amt;
+  });
+  return { month: m, year: y };
 }
 const partyName = (id) => hk((state.partiesById[id] || {}).name || "（削除された取引先）");
 
@@ -132,20 +157,36 @@ const accLabelNo = (no) => { const a = accByNo(no); return a ? `${a.no} ${hk(a.n
 function previewOn() { try { return localStorage.getItem("ledger.previewFirst") === "1"; } catch (e) { return false; } }
 function setPreviewOn(on) { try { localStorage.setItem("ledger.previewFirst", on ? "1" : "0"); } catch (e) { /* 保存できなくても動く */ } }
 
-// 登録前のプレビュー（modal）。ok のとき true を返す
-function showPreview({ date, name, lines, note }) {
+// 登録前のプレビュー（modal）：記帳画面と同じ表（伝番・借方・貸方・分野・取引先・摘要・金額）。ok のとき true を返す
+function showPreview({ date, partyId, lines }) {
   return new Promise((resolve) => {
-    const wd = WD[dowOf(date)];
-    const rows = lines.map((l) => `<tr><td>${l.side === "debit" ? "借方" : "貸方"}</td><td>${accChip(accByNo(l.no))}</td><td class="amt num">${yen(l.amount)}</td><td>${l.biz === "biz" ? '<span class="chip biz">事業</span>' : "生活"}</td><td>${esc(l.memo || "")}</td></tr>`).join("");
+    const fd = state.fields.find((f) => f.no === 61);
+    const month = monthOf(date);
+    const today = ymd(new Date());
+    const vo = {
+      id: "preview", month, seq: month === state.month ? maxSeq(state.vouchers) + 1 : "自動", date, entryDate: today, late: today > date,
+      fieldId: fd ? fd.id : "", partyId: partyId || "", mark: "",
+      lines: lines.map((l) => ({ side: l.side, accId: accByNo(l.no).id, amount: l.amount, tax: l.tax || 0, memo: l.memo || "", biz: l.biz || "life" }))
+    };
+    const d = sumSide(lines, "debit");
     openModal(`<div class="dialog wide" role="dialog" aria-modal="true"><h2>プレビュー（この内容で登録します）</h2>
-      <p class="note">${esc(fmtMD(date))}（${wd}）　取引先 ${esc(name)}　借方計 ¥${yen(sumSide(lines, "debit"))} ／ 貸方計 ¥${yen(sumSide(lines, "credit"))} ✓${note ? "　" + esc(note) : ""}</p>
-      <div class="tablewrap"><table class="tbl prev"><thead><tr><th>区分</th><th>科目</th><th class="amt">金額</th><th>事業／生活</th><th>摘要</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <p class="note">${esc(fmtMD(date))}（${WD[dowOf(date)]}）　借方計 ¥${yen(d)} ／ 貸方計 ¥${yen(d)} ✓</p>
+      ${previewTableHtml(vo)}
       <div class="actions"><button type="button" class="sub" id="spv-back">戻って直す</button><button type="button" class="primary" id="spv-ok">この内容で登録</button></div></div>`);
     $("spv-back").addEventListener("click", () => { closeModal(); resolve(false); });
     $("spv-ok").addEventListener("click", () => { closeModal(); resolve(true); });
     $("spv-ok").focus();
   });
 }
+
+// 売上帳簿の一時保存
+let SDRAFTS = null;
+async function ensureSalesDrafts() {
+  if (SDRAFTS) return;
+  try { const snap = await getDoc(doc(col("meta"), "salesDrafts")); SDRAFTS = snap.exists() ? (snap.data().items || []) : []; }
+  catch (err) { console.error("[売上帳簿の一時保存]", err); SDRAFTS = []; }
+}
+async function writeSalesDrafts() { await setDoc(doc(col("meta"), "salesDrafts"), { items: SDRAFTS, updatedAt: serverTimestamp() }); }
 
 // ---------- 画面 ----------
 let STAB = "sale";
@@ -181,23 +222,24 @@ async function renderSale(body) {
   const today = ymd(new Date());
   const opts = SET.items.map((it) => `<option value="${esc(it.partyId)}">${esc(partyName(it.partyId))}</option>`).join("");
   body.innerHTML = `<section class="panel"><h3><span class="bar"></span>売上を記帳</h3>
+    <div class="draftbar" id="sb-drafts" hidden></div>
     <div class="sgrid">
       <div class="in"><label>日付</label><input type="date" id="sb-date" value="${esc(today)}"></div>
       <div class="in"><label>取引先</label><select id="sb-party">${opts}</select></div>
       <div class="in"><label>売上額</label><input type="text" inputmode="numeric" id="sb-sales" class="amt" autocomplete="off"></div>
       <div class="in" id="sb-cashwrap"><label>受け取った現金</label><input type="text" inputmode="numeric" id="sb-cash" class="amt" autocomplete="off"></div>
     </div>
-    <p class="note" id="sb-bal"></p>
+    <div id="sb-bal" class="tablewrap" style="margin-top:10px"></div>
     <div class="sbox"><div class="shead"><strong>自動で振り分けた仕訳</strong> <span class="chip" id="sb-pat"></span></div>
       <div class="lcols"><div class="lcol"><h4>借方</h4><div id="sb-d"></div><div class="ltot"><span>借方計</span><b class="num" id="sb-dt">¥0</b></div></div>
       <div class="lcol"><h4>貸方</h4><div id="sb-c"></div><div class="ltot"><span>貸方計</span><b class="num" id="sb-ct">¥0</b></div></div></div>
       <p class="note">金額は、直接直せます（売上額や現金を変えると、振り分けをやり直します）。分野は「61 収入」が入ります。</p></div>
-    <div class="vactions"><button type="button" class="primary" id="sb-save">登録</button><button type="button" class="sub" id="sb-preview">プレビュー</button>
+    <div class="vactions"><button type="button" class="primary" id="sb-save">登録</button><button type="button" class="sub" id="sb-preview">プレビュー</button><button type="button" class="sub" id="sb-park" title="入力途中の内容を、あとで続きから入力できるように保存します">一時保存</button>
       <label class="remember"><input type="checkbox" id="sb-pvreq"> 登録の前に、必ずプレビューを見る</label><span class="vmsg" id="sb-msg"></span></div></section>`;
   const q = (id) => $(id);
   q("sb-pvreq").checked = previewOn();
   q("sb-pvreq").addEventListener("change", () => setPreviewOn(q("sb-pvreq").checked));
-  let plan = [], bal = { ar: 0, prepaid: 0 }, seqNo = 0;
+  let plan = [], bal = { ar: 0, prepaid: 0 }, seqNo = 0, edited = false, allList = [];
   const itemOf = () => SET.items.find((i) => i.partyId === q("sb-party").value) || SET.items[0];
   const msg = (m) => { q("sb-msg").textContent = m || ""; };
 
@@ -218,6 +260,7 @@ async function renderSale(body) {
     const sales = parseAmount(q("sb-sales").value) || 0, cash = it.cash === false ? 0 : parseAmount(q("sb-cash").value) || 0;
     const sp = splitSale({ sales, cash, ar: bal.ar, prepaid: bal.prepaid });
     plan = saleLines(sp, q("sb-date").value || today);
+    edited = false;
     q("sb-pat").textContent = sales + cash > 0 ? labelOfSplit(sp) : "売上額と現金を入れてください";
     drawLines();
   }
@@ -225,9 +268,20 @@ async function renderSale(body) {
     const my = ++seqNo;
     const list = await loadAllVouchers();
     if (my !== seqNo) return;
+    allList = list;
     const pid = q("sb-party").value, date = q("sb-date").value || today;
-    bal = { ar: balanceOf(list, 20, pid, date), prepaid: balanceOf(list, 39, pid, date) };
-    q("sb-bal").innerHTML = `${esc(partyName(pid))} の ${esc(fmtMD(date))} 時点の残高：売掛金 ¥${yen(bal.ar)}　／　前受金 ¥${yen(bal.prepaid)}`;
+    const arBy = balancesByParty(list, 20, date), prBy = balancesByParty(list, 39, date);
+    bal = { ar: arBy[pid] || 0, prepaid: prBy[pid] || 0 };
+    const known = SET.items.map((i) => i.partyId);
+    const rest = (by, no) => totalBalance(list, no, date) - known.reduce((x, k) => x + (by[k] || 0), 0);
+    const arRest = rest(arBy, 20), prRest = rest(prBy, 39);
+    const row = (label, ar, pr, st, sel) => `<tr${sel ? ' class="sel"' : ""}><td>${label}</td><td class="amt num">${yen(ar)}</td><td class="amt num">${yen(pr)}</td><td class="amt num">${st ? yen(st.month) : ""}</td><td class="amt num">${st ? yen(st.year) : ""}</td></tr>`;
+    const tot = salesTotals(list, "", date);
+    q("sb-bal").innerHTML = `<table class="tbl" style="min-width:0"><thead><tr><th>${esc(fmtMD(date))} 時点</th><th class="amt">売掛金</th><th class="amt">前受金</th><th class="amt">今月（${esc(monthOf(date))}月度）の売上</th><th class="amt">今年（${esc(date.slice(0, 4))}年）の売上</th></tr></thead><tbody>
+      ${SET.items.map((it) => row(esc(partyName(it.partyId)), arBy[it.partyId] || 0, prBy[it.partyId] || 0, salesTotals(list, it.partyId, date), it.partyId === pid)).join("")}
+      ${arRest || prRest ? row(`<span class="note">取引先なし・その他</span>`, arRest, prRest, null, false) : ""}
+      <tr class="sum"><td><strong>合計</strong></td><td class="amt num"><strong>${yen(totalBalance(list, 20, date))}</strong></td><td class="amt num"><strong>${yen(totalBalance(list, 39, date))}</strong></td><td class="amt num"><strong>${yen(tot.month)}</strong></td><td class="amt num"><strong>${yen(tot.year)}</strong></td></tr></tbody></table>
+      ${arRest || prRest ? `<p class="note">「取引先なし・その他」は、取引先が付いていない（または別の取引先の）残高です。試算表の合計と合わせてあります。貸借内訳の「取引先を付け替える」で、Uber や Rocket Now に付け替えられます。</p>` : ""}`;
     recompute();
   }
   ["sb-sales", "sb-cash"].forEach((id) => q(id).addEventListener("input", recompute));
@@ -235,7 +289,7 @@ async function renderSale(body) {
   q("sb-date").addEventListener("change", refreshBal);
   body.addEventListener("input", (e) => {
     const t = e.target; if (!t.matches || !t.matches("input[data-i]")) return;
-    plan[Number(t.dataset.i)].amount = parseAmount(t.value) || 0; updTot();
+    plan[Number(t.dataset.i)].amount = parseAmount(t.value) || 0; edited = true; updTot();
   });
 
   function check() {
@@ -245,29 +299,68 @@ async function renderSale(body) {
     if (!lines.length) { msg("売上額か現金を入れてください。"); return null; }
     const d = sumSide(lines, "debit"), c = sumSide(lines, "credit");
     if (d !== c) { msg(`借方計と貸方計が一致しません（差額 ¥${yen(Math.abs(d - c))}）。`); return null; }
-    return { date, lines };
+    const tax = (accByNo(48) || {}).tax || 0;
+    return { date, lines: lines.map((l) => (l.no === 48 ? { ...l, tax } : l)) };
   }
   async function register(skipPreview) {
     msg("");
     const ck = check(); if (!ck) return;
     const pid = q("sb-party").value;
-    if (!skipPreview && q("sb-pvreq").checked) { if (!(await showPreview({ date: ck.date, name: partyName(pid), lines: ck.lines }))) return; }
+    if (!skipPreview && q("sb-pvreq").checked) { if (!(await showPreview({ date: ck.date, partyId: pid, lines: ck.lines }))) return; }
     q("sb-save").disabled = true;
     try {
       if (!(await askClosedConfirm([monthOf(ck.date)], q("sb-save").parentElement))) return;
-      const tax = (accByNo(48) || {}).tax || 0;
-      const lines = ck.lines.map((l) => (l.no === 48 ? { ...l, tax } : l));
-      const label = await writeVoucher({ date: ck.date, partyId: pid, lines });
+      const label = await writeVoucher({ date: ck.date, partyId: pid, lines: ck.lines });
       q("sb-sales").value = ""; q("sb-cash").value = "";
       await refreshBal();
       msg(`登録しました（${label}）`);
     } catch (err) { msg("登録に失敗しました：" + (err.code || err.message)); }
     finally { q("sb-save").disabled = false; }
   }
+  // 一時保存（別の端末でも開ける）
+  const drawDrafts = () => {
+    const bar = q("sb-drafts"), list = SDRAFTS || [];
+    bar.hidden = list.length === 0;
+    bar.innerHTML = list.length ? `<strong>一時保存した売上（${list.length}件）</strong>` + list.map((d) => `<span class="dft"><span class="chip">${esc(d.label)}</span><button type="button" class="sub" data-open="${esc(d.id)}">開く</button><button type="button" class="sub" data-del="${esc(d.id)}">削除</button></span>`).join("") : "";
+  };
+  const snapshot = () => ({ date: q("sb-date").value, partyId: q("sb-party").value, sales: q("sb-sales").value, cash: q("sb-cash").value, amounts: edited ? plan.map((l) => l.amount) : null });
+  const isBlank = (x) => !(x.sales || "").trim() && !(x.cash || "").trim();
+  const labelOf = (x) => [/^\d{4}-\d{2}-\d{2}$/.test(x.date || "") ? fmtMD(x.date) : "", partyName(x.partyId), parseAmount(x.sales) ? "売上¥" + yen(parseAmount(x.sales)) : "", parseAmount(x.cash) ? "現金¥" + yen(parseAmount(x.cash)) : ""].filter(Boolean).join("　");
+  const addDraft = (x) => SDRAFTS.unshift({ id: "sd_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), savedAt: Date.now(), label: labelOf(x), s: x });
+  await ensureSalesDrafts(); drawDrafts();
+  q("sb-park").addEventListener("click", async () => {
+    msg(""); const x = snapshot();
+    if (isBlank(x)) return msg("入力がまだ空です。");
+    try {
+      addDraft(x); await writeSalesDrafts();
+      q("sb-sales").value = ""; q("sb-cash").value = ""; recompute(); drawDrafts();
+      msg("一時保存しました。上の「一時保存した売上」から続きを開けます。");
+    } catch (err) { SDRAFTS.shift(); msg("一時保存に失敗しました：" + (err.code || err.message)); }
+  });
+  q("sb-drafts").addEventListener("click", async (e) => {
+    const ob = e.target.closest("button[data-open]"), db_ = e.target.closest("button[data-del]");
+    if (!ob && !db_) return;
+    msg("");
+    try {
+      if (db_) { SDRAFTS = SDRAFTS.filter((d) => d.id !== db_.dataset.del); await writeSalesDrafts(); drawDrafts(); return; }
+      const item = SDRAFTS.find((d) => d.id === ob.dataset.open); if (!item) return;
+      const cur = snapshot(), parked = !isBlank(cur);
+      if (parked) addDraft(cur); // 入力中のものは、消えないように一時保存に回す
+      SDRAFTS = SDRAFTS.filter((d) => d.id !== item.id);
+      await writeSalesDrafts();
+      const x = item.s;
+      if (SET.items.some((i) => i.partyId === x.partyId)) q("sb-party").value = x.partyId;
+      q("sb-date").value = x.date || today; q("sb-sales").value = x.sales || ""; q("sb-cash").value = x.cash || "";
+      await refreshBal();
+      if (x.amounts && x.amounts.length === plan.length) { plan.forEach((l, i) => { l.amount = x.amounts[i]; }); edited = true; drawLines(); }
+      drawDrafts();
+      msg(parked ? "入力中だった内容は、一時保存に回しました。" : "一時保存した売上を開きました。");
+    } catch (err) { msg("失敗しました：" + (err.code || err.message)); }
+  });
   q("sb-save").addEventListener("click", () => register(false));
   q("sb-preview").addEventListener("click", async () => {
     msg(""); const ck = check(); if (!ck) return;
-    if (await showPreview({ date: ck.date, name: partyName(q("sb-party").value), lines: ck.lines })) register(true);
+    if (await showPreview({ date: ck.date, partyId: q("sb-party").value, lines: ck.lines })) register(true);
   });
   [q("sb-sales"), q("sb-cash")].forEach((el) => el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); register(false); } }));
   await refreshBal();
@@ -339,7 +432,7 @@ function wirePay(d, i, list) {
     if (!(actual > 0)) { f("msg").textContent = "入金額を入れてください。"; return; }
     const diffNo = Number(f("diffacc").value) || 75;
     const lines = payLines(d.expected, actual, Number(f("bank").value), diffNo, date);
-    if (previewOn() && !(await showPreview({ date, name: d.name, lines }))) return;
+    if (previewOn() && !(await showPreview({ date, partyId: d.partyId, lines }))) return;
     f("ok").disabled = true;
     try {
       if (!(await askClosedConfirm([monthOf(date)], f("ok").parentElement))) { f("ok").disabled = false; return; }
@@ -354,7 +447,7 @@ function wirePay(d, i, list) {
 async function renderPre(body) {
   const today = ymd(new Date());
   const list = await loadAllVouchers();
-  const by = partyBalances(upTo(list, today), 39);
+  const by = balancesByParty(list, 39, today);
   const rows = Object.keys(by).filter((k) => k && by[k] > 0).map((k) => ({ partyId: k, amt: by[k] })).sort((a, b) => b.amt - a.amt);
   body.innerHTML = `<section class="panel"><h3><span class="bar"></span>前受金の精算</h3>
     <p class="note">現金を売上より多く受け取って、前受金が残っている取引先です。次の売上で相殺されるまで残ります。返すときは、ここで精算します（借方 前受金／貸方 預金）。</p>
@@ -372,7 +465,7 @@ async function renderPre(body) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { f("msg").textContent = "精算日を入れてください。"; return; }
       if (!(amt > 0 && amt <= r.amt)) { f("msg").textContent = `金額は、1円以上、前受金の残高（¥${yen(r.amt)}）以下で入れてください。`; return; }
       const lines = [{ side: "debit", no: 39, amount: amt, biz: "life", memo: "現金受取過剰分精算" }, { side: "credit", no: Number(f("bank").value), amount: amt, biz: "life", memo: "現金受取過剰分精算" }];
-      if (previewOn() && !(await showPreview({ date, name: partyName(r.partyId), lines }))) return;
+      if (previewOn() && !(await showPreview({ date, partyId: r.partyId, lines }))) return;
       f("ok").disabled = true;
       try {
         if (!(await askClosedConfirm([monthOf(date)], f("ok").parentElement))) { f("ok").disabled = false; return; }

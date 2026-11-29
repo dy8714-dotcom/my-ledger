@@ -1,13 +1,13 @@
 // 月末（手順I3）：金融資産の評価替え
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I11j";
-import { pendingDrafts } from "./assets.js?v=0.2I11j";
-import { monthStatus } from "./recurring.js?v=0.2I11j";
-import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I11j";
-import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I11j";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I11k";
+import { pendingDrafts } from "./assets.js?v=0.2I11k";
+import { monthStatus } from "./recurring.js?v=0.2I11k";
+import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I11k";
+import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I11k";
 import { doc, getDocs, writeBatch, setDoc, deleteField, serverTimestamp, arrayUnion } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { presetSalary } from "./salary.js?v=0.2I11j";
-import { schedule, listBnpl } from "./bnpl.js?v=0.2I11j";
-import { prepaidList } from "./settle.js?v=0.2I11j";
+import { presetSalary } from "./salary.js?v=0.2I11k";
+import { schedule, listBnpl } from "./bnpl.js?v=0.2I11k";
+import { prepaidList } from "./settle.js?v=0.2I11k";
 
 const EVAL_NOS = [26, 27, 28, 29, 30]; // 評価替えの対象（金融資産）
 // 評価益・評価損の科目：仮想通貨＝80/81、そのほか（株）＝82/83
