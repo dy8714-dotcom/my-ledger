@@ -1,20 +1,21 @@
 // マイ帳簿サイト（ログインと、メニューの切り替え）
 import { GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I11i";
-import { $, esc, showError } from "./util.js?v=0.2I11i";
-import { renderSettings } from "./settings.js?v=0.2I11i";
-import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I11i";
-import { renderTrial } from "./trial.js?v=0.2I11i";
-import { renderLedger } from "./ledger.js?v=0.2I11i";
-import { renderBS, renderPL } from "./statements.js?v=0.2I11i";
-import { renderCF } from "./cashflow.js?v=0.2I11i";
-import { renderAnnual } from "./annual.js?v=0.2I11i";
-import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I11i";
-import { renderMonthEnd } from "./monthend.js?v=0.2I11i";
-import { renderSalary } from "./salary.js?v=0.2I11i";
-import { renderBackupBanner } from "./backup.js?v=0.2I11i";
-import "./print.js?v=0.2I11i";
+import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I11j";
+import { $, esc, showError } from "./util.js?v=0.2I11j";
+import { renderSettings } from "./settings.js?v=0.2I11j";
+import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I11j";
+import { renderSales } from "./salesbook.js?v=0.2I11j";
+import { renderTrial } from "./trial.js?v=0.2I11j";
+import { renderLedger } from "./ledger.js?v=0.2I11j";
+import { renderBS, renderPL } from "./statements.js?v=0.2I11j";
+import { renderCF } from "./cashflow.js?v=0.2I11j";
+import { renderAnnual } from "./annual.js?v=0.2I11j";
+import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I11j";
+import { renderMonthEnd } from "./monthend.js?v=0.2I11j";
+import { renderSalary } from "./salary.js?v=0.2I11j";
+import { renderBackupBanner } from "./backup.js?v=0.2I11j";
+import "./print.js?v=0.2I11j";
 
 $("btn-login").addEventListener("click", async () => {
   showError("");
@@ -58,7 +59,7 @@ $("nav").addEventListener("click", (e) => {
 function render() {
   document.querySelectorAll("#nav button").forEach((b) =>
     b.classList.toggle("active", b.dataset.tab === state.tab));
-  const fn = { entry: renderEntry, trial: renderTrial, bs: renderBS, pl: renderPL, cf: renderCF, annual: renderAnnual, breakdown: renderBreakdown, ledger: renderLedger, monthend: renderMonthEnd, salary: renderSalary, settings: renderSettings }[state.tab];
+  const fn = { entry: renderEntry, sales: renderSales, trial: renderTrial, bs: renderBS, pl: renderPL, cf: renderCF, annual: renderAnnual, breakdown: renderBreakdown, ledger: renderLedger, monthend: renderMonthEnd, salary: renderSalary, settings: renderSettings }[state.tab];
   if (fn) {
     refreshHeaderCheck();
     return Promise.resolve(fn()).then(() => refreshHeaderCheck(), () => {});

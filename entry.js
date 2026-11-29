@@ -1,19 +1,20 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I11i";
-import { downloadFullBackup } from "./backup.js?v=0.2I11i";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I11i";
-import { printSelectedOnly } from "./print.js?v=0.2I11i";
-import { kindChip } from "./kinds.js?v=0.2I11i";
-import { renderRecBanner } from "./recurring.js?v=0.2I11i";
-import { askClosedConfirm } from "./monthend.js?v=0.2I11i";
-import { isClosed } from "./state.js?v=0.2I11i";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I11j";
+import { downloadFullBackup } from "./backup.js?v=0.2I11j";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I11j";
+import { printSelectedOnly } from "./print.js?v=0.2I11j";
+import { kindChip } from "./kinds.js?v=0.2I11j";
+import { renderRecBanner } from "./recurring.js?v=0.2I11j";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I11j";
+import { askClosedConfirm } from "./monthend.js?v=0.2I11j";
+import { isClosed } from "./state.js?v=0.2I11j";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I11i";
-import { candidates, relevantNos } from "./settle.js?v=0.2I11i";
-import { createCombo } from "./combo.js?v=0.2I11i";
+  from "./util.js?v=0.2I11j";
+import { candidates, relevantNos } from "./settle.js?v=0.2I11j";
+import { createCombo } from "./combo.js?v=0.2I11j";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I11i";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I11j";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -1007,6 +1008,7 @@ export function renderEntry() {
   v.innerHTML = `
     <div id="depr-banner" class="bkbanner" hidden></div>
     <div id="rec-banner" class="bkbanner rcbanner" hidden></div>
+    <div id="sales-banner" class="bkbanner rcbanner" hidden></div>
     <div class="monthbar">
       <button type="button" class="navbtn" id="m-prev" aria-label="前の月度">◀</button>
       <h2 id="m-title"></h2>
@@ -1446,6 +1448,7 @@ function drawList() {
   drawJumpOptions(list);
   drawSelBar();
   renderRecBanner($("rec-banner"), (d) => { if (entryApi) entryApi.fill(d); });
+  renderSalesBanner($("sales-banner")); // 売掛金の入金のお知らせ（売上帳簿の設定があるときだけ）
   let dt = 0, ct = 0;
   state.vouchers.forEach((vo) => vo.lines.forEach((l) => { if (l.side === "debit") dt += l.amount; else ct += l.amount; }));
   $("totals").innerHTML = `<span class="note">この月度の借方合計 ¥${yen(dt)}／貸方合計 ¥${yen(ct)}</span>

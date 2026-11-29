@@ -1,12 +1,13 @@
 // 月末（手順I3）：金融資産の評価替え
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I11i";
-import { pendingDrafts } from "./assets.js?v=0.2I11i";
-import { monthStatus } from "./recurring.js?v=0.2I11i";
-import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I11i";
-import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I11i";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I11j";
+import { pendingDrafts } from "./assets.js?v=0.2I11j";
+import { monthStatus } from "./recurring.js?v=0.2I11j";
+import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I11j";
+import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I11j";
 import { doc, getDocs, writeBatch, setDoc, deleteField, serverTimestamp, arrayUnion } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { presetSalary } from "./salary.js?v=0.2I11i";
-import { schedule, listBnpl } from "./bnpl.js?v=0.2I11i";
+import { presetSalary } from "./salary.js?v=0.2I11j";
+import { schedule, listBnpl } from "./bnpl.js?v=0.2I11j";
+import { prepaidList } from "./settle.js?v=0.2I11j";
 
 const EVAL_NOS = [26, 27, 28, 29, 30]; // 評価替えの対象（金融資産）
 // 評価益・評価損の科目：仮想通貨＝80/81、そのほか（株）＝82/83
@@ -256,6 +257,9 @@ async function renderClose(view) {
   // 後払い：その月度に引き落とし日がくる予定のうち、まだ記帳していないもの
   const bnTodo = schedule(all, listBnpl(), "9999-12-31").filter((r) => monthOf(r.due) === month && !r.paid && r.planned !== 0);
   const okBn = bnTodo.length === 0;
+  // 前受金：月末に残っている取引先（精算か、次の売上での相殺を忘れないための確認。締めは止めない）
+  const preList = prepaidList(all, end);
+  const okPre = preList.length === 0;
   const okDep = drafts.length === 0, okEval = evalMiss.length === 0;
   const mark = (ok) => (ok ? `<span class="ok">✓</span>` : `<span class="ng">⚠</span>`);
   const changed = closed ? diffBalances(closing.balances, now) : [];
@@ -272,6 +276,7 @@ async function renderClose(view) {
         <tr><td style="width:40px">${mark(okRec)}</td><td>定期支払（☆★◇◆）がすべて記帳されている</td><td class="note">${!recSt.length ? "この月度の定期支払はありません" : okRec ? `${recSt.length}件すべて記帳済み` : `未記帳が${recTodo.length}件：${recTodo.map((x) => esc((x.rec.mark || "") + x.rec.name)).join("、")}　<button type="button" class="sub" id="cl-rec-go">記帳画面で確認する</button>`}</td></tr>
         <tr><td>${mark(okSal)}</td><td>給与を入力して、仕訳を作った</td><td class="note">${okSal ? `記帳済み（${esc(salV.date)}）` : `まだありません。<button type="button" class="sub" id="cl-sal-go">給与タブで入力する</button>`}</td></tr>
         ${listBnpl().length ? `<tr><td>${mark(okBn)}</td><td>後払いの引き落としを記帳した</td><td class="note">${okBn ? "この月度の引き落としは記帳済み（または予定なし）" : `未記帳：${bnTodo.map((r) => esc(r.B.name) + " ¥" + yen(r.planned) + "（" + esc(r.due.slice(5).replace("-", "/")) + "）").join("、")}。設定の「後払い」から記帳します`}</td></tr>` : ""}
+        ${okPre ? "" : `<tr><td><span class="ng">⚠</span></td><td>前受金が残っている（確認のみ）</td><td class="note">${preList.map((r) => esc(hk(r.name)) + " ¥" + yen(r.amt)).join("、")}。次の売上で相殺されるか、売上帳簿の「前受金の精算」で精算します</td></tr>`}
         <tr><td>${mark(okDep)}</td><td>月割り償却の仕訳を登録した</td><td class="note">${okDep ? "未計上なし" : `未計上が${drafts.length}件あります（記帳画面の上の「確認する」から登録）`}</td></tr>
         <tr><td>${mark(okEval)}</td><td>金融資産の評価替えをした</td><td class="note">${okEval ? "残高のある科目はすべて入力済み" : `未入力：${evalMiss.map((a) => esc(a.no + a.name)).join("、")}（「評価替え」タブ）`}</td></tr>
         <tr><td><input type="checkbox" id="cl-m2" ${manual.points ? "checked" : ""} ${closed ? "disabled" : ""}></td><td>ポイントの残高合わせ（任意）</td><td class="note">残高合わせの機能はまだないので、必要なら手で記帳してチェックします</td></tr>

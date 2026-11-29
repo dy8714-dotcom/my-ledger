@@ -1,8 +1,8 @@
 // 精算の引き当て（手順I11h）：記帳画面に「残っている取引先と残高」を出す／貸借内訳で取引先を付け替える
-import { state, col, db, loadVouchers } from "./state.js?v=0.2I11i";
-import { $, esc, yen, hk, openModal, closeModal, showError } from "./util.js?v=0.2I11i";
+import { state, col, db, loadVouchers } from "./state.js?v=0.2I11j";
+import { $, esc, yen, hk, openModal, closeModal, showError } from "./util.js?v=0.2I11j";
 import { doc, writeBatch, serverTimestamp, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { downloadFullBackup } from "./backup.js?v=0.2I11i";
+import { downloadFullBackup } from "./backup.js?v=0.2I11j";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
@@ -24,6 +24,11 @@ export function partyBalances(list, no, { baseMonth = state.baseMonth || null, o
   });
   openings.filter((o) => o.key === "p" + no && o.partyId).forEach((o) => { by[o.partyId] = (by[o.partyId] || 0) + (o.amount || 0); });
   return by;
+}
+// 前受金が残っている取引先：[{partyId, name, amt}]（月末チェック・売上帳簿用）
+export function prepaidList(list, date = "9999-12-31") {
+  const by = partyBalances(list.filter((v) => !v.deleted && v.date <= date), 39);
+  return Object.keys(by).filter((k) => k && by[k] > 0).map((k) => ({ partyId: k, name: (state.partiesById[k] || {}).name || "（削除された取引先）", amt: by[k] })).sort((x, y) => y.amt - x.amt);
 }
 // 記帳画面の候補：[{no, accName, rows:[{partyId, name, amt}]}]。nos は選ばれている科目の番号
 export function candidates(list, nos) {
