@@ -1,20 +1,20 @@
 // マイ帳簿サイト（ログインと、メニューの切り替え）
 import { GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I11h";
-import { $, esc, showError } from "./util.js?v=0.2I11h";
-import { renderSettings } from "./settings.js?v=0.2I11h";
-import { renderEntry } from "./entry.js?v=0.2I11h";
-import { renderTrial } from "./trial.js?v=0.2I11h";
-import { renderLedger } from "./ledger.js?v=0.2I11h";
-import { renderBS, renderPL } from "./statements.js?v=0.2I11h";
-import { renderCF } from "./cashflow.js?v=0.2I11h";
-import { renderAnnual } from "./annual.js?v=0.2I11h";
-import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I11h";
-import { renderMonthEnd } from "./monthend.js?v=0.2I11h";
-import { renderSalary } from "./salary.js?v=0.2I11h";
-import { renderBackupBanner } from "./backup.js?v=0.2I11h";
-import "./print.js?v=0.2I11h";
+import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I11i";
+import { $, esc, showError } from "./util.js?v=0.2I11i";
+import { renderSettings } from "./settings.js?v=0.2I11i";
+import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I11i";
+import { renderTrial } from "./trial.js?v=0.2I11i";
+import { renderLedger } from "./ledger.js?v=0.2I11i";
+import { renderBS, renderPL } from "./statements.js?v=0.2I11i";
+import { renderCF } from "./cashflow.js?v=0.2I11i";
+import { renderAnnual } from "./annual.js?v=0.2I11i";
+import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I11i";
+import { renderMonthEnd } from "./monthend.js?v=0.2I11i";
+import { renderSalary } from "./salary.js?v=0.2I11i";
+import { renderBackupBanner } from "./backup.js?v=0.2I11i";
+import "./print.js?v=0.2I11i";
 
 $("btn-login").addEventListener("click", async () => {
   showError("");
@@ -50,6 +50,7 @@ $("nav").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]");
   if (!b) return;
   showError("");
+  if (state.tab === "entry") holdEntryForm(); // 記帳の入力途中の内容を、戻ってきたときのために覚える
   state.tab = b.dataset.tab;
   render();
 });

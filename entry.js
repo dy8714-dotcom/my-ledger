@@ -1,19 +1,19 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I11h";
-import { downloadFullBackup } from "./backup.js?v=0.2I11h";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I11h";
-import { printSelectedOnly } from "./print.js?v=0.2I11h";
-import { kindChip } from "./kinds.js?v=0.2I11h";
-import { renderRecBanner } from "./recurring.js?v=0.2I11h";
-import { askClosedConfirm } from "./monthend.js?v=0.2I11h";
-import { isClosed } from "./state.js?v=0.2I11h";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I11i";
+import { downloadFullBackup } from "./backup.js?v=0.2I11i";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I11i";
+import { printSelectedOnly } from "./print.js?v=0.2I11i";
+import { kindChip } from "./kinds.js?v=0.2I11i";
+import { renderRecBanner } from "./recurring.js?v=0.2I11i";
+import { askClosedConfirm } from "./monthend.js?v=0.2I11i";
+import { isClosed } from "./state.js?v=0.2I11i";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I11h";
-import { candidates, relevantNos } from "./settle.js?v=0.2I11h";
-import { createCombo } from "./combo.js?v=0.2I11h";
-import { doc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
+  from "./util.js?v=0.2I11i";
+import { candidates, relevantNos } from "./settle.js?v=0.2I11i";
+import { createCombo } from "./combo.js?v=0.2I11i";
+import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I11h";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I11i";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -104,6 +104,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
   const isEdit = !!voucher;
   let draftRecId = null;
   root.innerHTML = `
+    ${isEdit ? "" : '<div class="draftbar" data-k="draftbar" hidden></div>'}
     <div class="vgrid">
       <div class="in c2"><label>日付</label><input type="date" data-k="date"></div>
       <div class="in c1"><label>伝番</label><div class="box seq" data-k="seq"></div></div>
@@ -126,8 +127,20 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     <div class="patbar" data-k="patbar" hidden></div>
     <div class="patbar candbar" data-k="candbar" hidden></div>
     <div class="lines" data-k="lines" hidden>
-      <div class="lhead"><span>区分</span><span>科目</span><span class="r">金額</span><span>税率</span><span>事業</span><span>摘要</span><span></span></div>
-      <div data-k="linerows"></div>
+      <div class="lcols">
+        <div class="lcol" data-side="debit">
+          <h4>借方<span class="note">（増えるもの・使ったもの）</span></h4>
+          <div data-k="rows-debit"></div>
+          <button type="button" class="sub" data-k="add-debit">＋ 借方を追加</button>
+          <div class="ltot"><span>借方計</span><b class="num" data-k="dtot">¥0</b></div>
+        </div>
+        <div class="lcol" data-side="credit">
+          <h4>貸方<span class="note">（減るもの・払い方）</span></h4>
+          <div data-k="rows-credit"></div>
+          <button type="button" class="sub" data-k="add-credit">＋ 貸方を追加</button>
+          <div class="ltot"><span>貸方計</span><b class="num" data-k="ctot">¥0</b></div>
+        </div>
+      </div>
       <div class="lfoot" data-k="balance"></div>
     </div>
     <div class="vactions">
@@ -135,7 +148,9 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       <label class="remember" data-k="rememberwrap" hidden><input type="checkbox" data-k="remember"> <span data-k="rememberlabel"></span></label>
       <button type="button" class="sub" data-k="addline">＋ 行を追加</button>
       ${isEdit ? "" : '<button type="button" class="sub" data-k="preview">プレビュー</button>'}
+      ${isEdit ? "" : '<button type="button" class="sub" data-k="park" title="入力途中の内容を、あとで続きから入力できるように保存します">一時保存</button>'}
       ${isEdit ? "" : '<button type="button" class="sub" data-k="clear" title="入力した内容を全部消して、最初の状態に戻します">入力を全部消す</button>'}
+      ${isEdit ? "" : '<label class="remember" title="チェックすると、Enterや「登録」を押しても、先にプレビューが開きます"><input type="checkbox" data-k="pvreq"> 登録の前に、必ずプレビューを見る</label>'}
       ${isEdit ? '<button type="button" class="sub" data-k="cancel">キャンセル</button>' : ""}
       ${isEdit ? '<button type="button" class="danger" data-k="delete">削除</button>' : ""}
       <span class="vmsg" data-k="msg"></span>
@@ -178,7 +193,9 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     if (!has) viaEl.value = "";
   }
   const patbar = q("patbar"), rememberEl = q("remember"), rememberWrap = q("rememberwrap"), rememberLabel = q("rememberlabel");
-  const linesBox = q("lines"), rowsHost = q("linerows"), balanceEl = q("balance");
+  const linesBox = q("lines"), balanceEl = q("balance");
+  const hostOf = (side) => q(side === "credit" ? "rows-credit" : "rows-debit");
+  const dtotEl = q("dtot"), ctotEl = q("ctot");
   let taxTouched = false;
   let bizTouched = false;
   let detail = false;
@@ -219,7 +236,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
   const onAcc = () => { defaultTax(); defaultBiz(); updateVia(); updateCand(); };
   bizEl.addEventListener("change", () => { bizTouched = true; updateBizUI(); if (bizEl.value === "split") bizAmtEl.focus(); });
   bizAmtEl.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); bizMemoEl.focus(); } });
-  bizMemoEl.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+  bizMemoEl.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); requestSave(); } });
 
   const order = () => [dateEl, taxEl, debit.input, credit.input, field.input, party.input, memoEl, amountEl, markEl];
   function focusNext(el) {
@@ -327,8 +344,8 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
 
   function updateBalance() {
     const d = sumOf("debit"), c = sumOf("credit"), diff = d - c;
-    balanceEl.innerHTML = `<span>借方計 <b class="num">¥${yen(d)}</b></span><span>貸方計 <b class="num">¥${yen(c)}</b></span>
-      <span class="${diff === 0 && d > 0 ? "ok" : "ng"}">${diff === 0 && d > 0 ? "差額 ¥0 ✓" : `差額 ¥${yen(Math.abs(diff))}（${diff > 0 ? "貸方が不足" : diff < 0 ? "借方が不足" : "金額を入れてください"}）`}</span>`;
+    dtotEl.textContent = "¥" + yen(d); ctotEl.textContent = "¥" + yen(c);
+    balanceEl.innerHTML = `<span class="${diff === 0 && d > 0 ? "ok" : "ng"}">${diff === 0 && d > 0 ? "差額 ¥0 ✓" : `差額 ¥${yen(Math.abs(diff))}（${diff > 0 ? "貸方が不足" : diff < 0 ? "借方が不足" : "金額を入れてください"}）`}</span>`;
   }
 
   function lineFocus(r, what) {
@@ -339,14 +356,16 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     const el = document.createElement("div");
     el.className = "lrow";
     el.innerHTML = `
-      <select data-r="side"><option value="debit">借方</option><option value="credit">貸方</option></select>
+      <select data-r="side" hidden><option value="debit">借方</option><option value="credit">貸方</option></select>
       <div data-r="acc"></div>
-      <input type="text" inputmode="numeric" data-r="amount" class="amt" autocomplete="off">
-      <select data-r="tax"><option value="0">ー</option><option value="8">8%</option><option value="10">10%</option></select>
-      <select data-r="biz"><option value="life">生活</option><option value="biz">事業</option></select>
-      <input type="text" data-r="memo" autocomplete="off">
-      <button type="button" class="x" aria-label="この行を削除">×</button>`;
-    rowsHost.appendChild(el);
+      <input type="text" inputmode="numeric" data-r="amount" class="amt" autocomplete="off" placeholder="金額">
+      <button type="button" class="x" aria-label="この行を削除">×</button>
+      <div class="l2">
+        <select data-r="tax" aria-label="税率"><option value="0">ー</option><option value="8">8%</option><option value="10">10%</option></select>
+        <select data-r="biz" aria-label="事業／生活"><option value="life">生活</option><option value="biz">事業</option></select>
+        <input type="text" data-r="memo" autocomplete="off" placeholder="摘要">
+      </div>`;
+    hostOf(init.side || "debit").appendChild(el);
     const g = (k) => el.querySelector(`[data-r="${k}"]`);
     const r = { el, sideEl: g("side"), amountEl: g("amount"), taxEl: g("tax"), bizEl: g("biz"), memoEl: g("memo"), taxTouched: !!init.taxSet, bizTouched: !!init.biz };
     const syncBiz = () => {
@@ -361,7 +380,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       onEnter: () => lineFocus(r, "amount")
     });
     r.sideEl.value = init.side || "debit";
-    r.sideEl.addEventListener("change", () => { updateVia(); updateCand(); });
+    r.sideEl.addEventListener("change", () => { hostOf(r.sideEl.value).appendChild(el); rows.splice(rows.indexOf(r), 1); rows.push(r); sortRows(); updateVia(); updateCand(); });
     if (init.accId) r.acc.setValue(init.accId);
     r.amountEl.value = init.amount || "";
     r.taxEl.value = String(init.tax != null ? init.tax : 0);
@@ -379,7 +398,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       e.preventDefault();
       const i = rows.indexOf(r);
       if (i < rows.length - 1) lineFocus(rows[i + 1], "acc");
-      else if (sumOf("debit") > 0 && sumOf("debit") === sumOf("credit")) save();
+      else if (sumOf("debit") > 0 && sumOf("debit") === sumOf("credit")) requestSave();
       else addLine();
     });
     el.querySelector(".x").addEventListener("click", () => {
@@ -389,8 +408,15 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       updateBalance();
     });
     rows.push(r);
+    sortRows();
     updateBalance();
     return r;
+  }
+  // 行の並びは「借方→貸方」の順にそろえる（Enterで進む順番と、登録される順番）
+  function sortRows() {
+    const key = (r) => (r.sideEl.value === "credit" ? 1 : 0);
+    const sorted = rows.map((r, i) => ({ r, i })).sort((a, b) => key(a.r) - key(b.r) || a.i - b.i).map((x) => x.r);
+    rows.splice(0, rows.length, ...sorted);
   }
 
   function enterDetail(fromLines) {
@@ -416,7 +442,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
   function leaveDetail() {
     detail = false;
     rows.length = 0;
-    rowsHost.innerHTML = "";
+    hostOf("debit").innerHTML = ""; hostOf("credit").innerHTML = "";
     linesBox.hidden = true;
     simpleEls.forEach((e) => { e.hidden = false; });
     updateBizUI();
@@ -444,6 +470,11 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
   }
 
   q("addline").addEventListener("click", addLine);
+  ["debit", "credit"].forEach((side) => q("add-" + side).addEventListener("click", () => {
+    const mine = sumOf(side), other = sumOf(side === "debit" ? "credit" : "debit");
+    const r = addRow({ side, amount: other > mine ? String(other - mine) : "" });
+    lineFocus(r, "acc");
+  }));
   if (!isEdit) q("preview").addEventListener("click", preview);
   if (!isEdit) q("clear").addEventListener("click", () => { msgEl.textContent = ""; resetForNext(); });
   root.addEventListener("keydown", (e) => {
@@ -454,11 +485,11 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
   dateEl.addEventListener("change", () => { updateSeq(); refreshAutoMemos(); });
   dateEl.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); focusNext(dateEl); } });
   taxEl.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); focusNext(taxEl); } });
-  markEl.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
+  markEl.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); requestSave(); } });
   [memoEl, amountEl].forEach((el) => el.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
-      if (el === memoEl) focusNext(el); else save();
+      if (el === memoEl) focusNext(el); else requestSave();
     }
   }));
 
@@ -492,6 +523,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     }
     updateSeq();
     refreshParty(party.getValue(), true);
+    if (!isEdit) { const h = getHeld(); if (h) restore(h); } // 他のタブから戻ったとき、途中まで入力したものを元に戻す
   }
 
   function fillDraft(d) {
@@ -523,6 +555,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     dateEl.value = defaultDate();
     updateSeq();
     refreshParty(party.getValue(), true);
+    if (!isEdit) setHeld(null);
     party.focus();
   }
 
@@ -783,7 +816,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     }
   }
 
-  saveBtn.addEventListener("click", save);
+  saveBtn.addEventListener("click", requestSave);
   if (isEdit) {
     q("cancel").addEventListener("click", () => onCancel && onCancel());
     const del = q("delete");
@@ -807,7 +840,161 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       }
     });
   }
+
+  // ---------- 登録の前にプレビュー／入力の保持／一時保存 ----------
+  const pvreqEl = isEdit ? null : q("pvreq");
+  if (pvreqEl) {
+    pvreqEl.checked = previewFirstOn();
+    pvreqEl.addEventListener("change", () => setPreviewFirst(pvreqEl.checked));
+  }
+  // 登録の入口：「必ずプレビュー」がオンなら、先にプレビューを開く（登録はプレビューの「この内容で登録」から）
+  function requestSave() {
+    if (pvreqEl && pvreqEl.checked) preview(); else save();
+  }
+
+  function serialize() {
+    const pv = party.getValue();
+    return {
+      date: dateEl.value, debitId: debit.getValue().id || "", creditId: credit.getValue().id || "",
+      fieldId: field.getValue().id || "", partyId: pv.id || "", partyNew: pv.newName || "",
+      memo: memoEl.value, amount: amountEl.value, tax: taxEl.value, taxTouched,
+      biz: bizEl.value, bizTouched, bizAmt: bizAmtEl.value, bizMemo: bizMemoEl.value,
+      mark: markEl.value, via: viaEl.value, remember: rememberEl.checked, detail, recId: draftRecId || "",
+      rows: rows.map((r) => ({ side: r.sideEl.value, accId: r.acc.getValue().id || "", amount: r.amountEl.value, tax: r.taxEl.value, biz: r.bizEl.value, memo: r.memoEl.value }))
+    };
+  }
+  function restore(s) {
+    leaveDetail();
+    autoMemo = null;
+    dateEl.value = s.date || defaultDate();
+    debit.setValue(s.debitId); credit.setValue(s.creditId);
+    if (s.fieldId && state.fieldsById[s.fieldId]) field.setValue(s.fieldId); else field.clear();
+    if (s.partyId && state.partiesById[s.partyId]) party.setValue(s.partyId);
+    else if (s.partyNew) party.setNew(s.partyNew); else party.clear();
+    memoEl.value = s.memo || ""; amountEl.value = s.amount || ""; markEl.value = s.mark || "";
+    taxEl.value = s.tax || "0"; taxTouched = !!s.taxTouched;
+    bizEl.value = s.biz || "life"; bizTouched = !!s.bizTouched; bizAmtEl.value = s.bizAmt || ""; bizMemoEl.value = s.bizMemo || "";
+    updateBizUI();
+    draftRecId = s.recId || null;
+    if (s.detail && (s.rows || []).length) {
+      enterDetail(s.rows.map((r) => ({ side: r.side, accId: r.accId, amount: r.amount ? parseAmount(r.amount) : 0, tax: parseInt(r.tax, 10) || 0, memo: r.memo, biz: r.biz })));
+    }
+    updateVia();
+    if (s.via && !viaWrap.hidden) viaEl.value = s.via;
+    refreshParty(party.getValue(), true);
+    rememberEl.checked = s.remember !== false;
+    updateSeq(); updateCand();
+  }
+  if (!isEdit) {
+    const hold = () => setHeld(serialize());
+    ["input", "change", "focusout"].forEach((ev) => root.addEventListener(ev, hold));
+    entryApi = { fill: fillDraft, hold, alive: () => root.isConnected };
+  }
+
+  // 一時保存した仕訳（別の端末でも開ける）
+  const draftbar = isEdit ? null : q("draftbar");
+  function drawDrafts() {
+    if (!draftbar) return;
+    const list = draftList || [];
+    draftbar.hidden = list.length === 0;
+    draftbar.innerHTML = list.length
+      ? `<strong>一時保存した仕訳（${list.length}件）</strong>` + list.map((d) => `<span class="dft"><span class="chip">${esc(d.label)}</span><button type="button" class="sub" data-open="${esc(d.id)}">開く</button><button type="button" class="sub" data-del="${esc(d.id)}">削除</button></span>`).join("")
+      : "";
+  }
+  async function parkCurrent() {
+    const cur = serialize();
+    if (isBlankState(cur)) return false;
+    await ensureDrafts();
+    draftList.unshift({ id: "d_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), savedAt: Date.now(), label: draftLabel(cur), s: cur });
+    await writeDrafts();
+    return true;
+  }
+  if (!isEdit) {
+    q("park").addEventListener("click", async () => {
+      msg("");
+      try {
+        if (!(await parkCurrent())) return msg("入力がまだ空です。");
+        resetForNext();
+        drawDrafts();
+        msg("一時保存しました。上の「一時保存した仕訳」から続きを開けます。");
+      } catch (err) { msg("一時保存に失敗しました：" + (err.code || err.message)); }
+    });
+    draftbar.addEventListener("click", async (e) => {
+      const ob = e.target.closest("button[data-open]"), db_ = e.target.closest("button[data-del]");
+      if (!ob && !db_) return;
+      msg("");
+      try {
+        await ensureDrafts();
+        if (db_) {
+          draftList = draftList.filter((d) => d.id !== db_.dataset.del);
+          await writeDrafts(); drawDrafts(); return;
+        }
+        const item = draftList.find((d) => d.id === ob.dataset.open);
+        if (!item) return;
+        const parked = await parkCurrentExcept(item.id); // 入力中のものがあれば、消えないように一時保存へ回す
+        draftList = draftList.filter((d) => d.id !== item.id);
+        await writeDrafts();
+        restore(item.s);
+        setHeld(serialize());
+        drawDrafts();
+        msg(parked ? "入力中だった内容は、一時保存に回しました。" : "一時保存した仕訳を開きました。");
+      } catch (err) { msg("失敗しました：" + (err.code || err.message)); }
+    });
+    ensureDrafts().then(drawDrafts).catch(() => {});
+  }
+  async function parkCurrentExcept() {
+    const cur = serialize();
+    if (isBlankState(cur)) return false;
+    draftList.unshift({ id: "d_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), savedAt: Date.now(), label: draftLabel(cur), s: cur });
+    return true;
+  }
   setInitial();
+}
+
+
+// ---------- 入力途中の内容の保持（タブを切り替えても残す）／一時保存／プレビュー必須 ----------
+const HELD_KEY = "ledger.entryHeld";
+let held = null;
+function isBlankState(s) {
+  return !s.debitId && !s.creditId && !s.fieldId && !s.partyId && !s.partyNew && !(s.memo || "").trim() && !s.amount && !s.mark &&
+    !(s.rows || []).some((r) => r.accId || r.amount || (r.memo || "").trim());
+}
+function setHeld(s) {
+  held = s && !isBlankState(s) ? s : null;
+  try { if (held) sessionStorage.setItem(HELD_KEY, JSON.stringify(held)); else sessionStorage.removeItem(HELD_KEY); } catch (e) { /* 保存できなくても動く */ }
+}
+function getHeld() {
+  if (held) return held;
+  try { const t = sessionStorage.getItem(HELD_KEY); return t ? JSON.parse(t) : null; } catch (e) { return null; }
+}
+// 画面を切り替える直前に、入力欄の中身を覚えておく（app.js から呼ぶ）
+export function holdEntryForm() {
+  if (entryApi && entryApi.alive && entryApi.alive()) entryApi.hold();
+}
+export function clearHeldEntry() { setHeld(null); }
+function previewFirstOn() {
+  try { return localStorage.getItem("ledger.previewFirst") === "1"; } catch (e) { return false; }
+}
+function setPreviewFirst(on) {
+  try { localStorage.setItem("ledger.previewFirst", on ? "1" : "0"); } catch (e) { /* 保存できなくても動く */ }
+}
+let draftList = null;
+async function ensureDrafts(force) {
+  if (draftList && !force) return;
+  try {
+    const snap = await getDoc(doc(col("meta"), "entryDrafts"));
+    draftList = snap.exists() ? (snap.data().items || []) : [];
+  } catch (err) { console.error("[一時保存]", err); draftList = draftList || []; }
+}
+async function writeDrafts() {
+  await setDoc(doc(col("meta"), "entryDrafts"), { items: draftList, updatedAt: serverTimestamp() });
+}
+function draftLabel(s) {
+  const p = s.partyId && state.partiesById[s.partyId] ? hk(state.partiesById[s.partyId].name) : s.partyNew || "";
+  const memo = (s.memo || "").trim() || ((s.rows || []).map((r) => (r.memo || "").trim()).find(Boolean) || "");
+  const amt = s.detail ? (s.rows || []).filter((r) => r.side === "debit").reduce((x, r) => x + (parseAmount(r.amount) || 0), 0) : parseAmount(s.amount) || 0;
+  const md = /^\d{4}-\d{2}-\d{2}$/.test(s.date || "") ? fmtMD(s.date) : "";
+  return [md, p || memo || "（未入力）", amt ? "¥" + yen(amt) : ""].filter(Boolean).join("　");
 }
 
 // ---------- 画面 ----------
@@ -1209,8 +1396,8 @@ function voucherRows(vo, alt, check) {
       <td>${(() => { const l = debits[i] || credits[i] || {}; return multi || first ? (l.tax ? esc(l.tax) + "%" : "ー") : ""; })()}</td>
       <td>${chipOf(debits[i])}</td>
       <td>${chipOf(credits[i])}</td>
-      <td>${first && fd ? `<span class="fd"><b>${esc(fd.no)}</b>${esc(hk(fd.name))}</span>` : ""}</td>
-      <td>${first ? esc(hk(vo._partyName || partyLabel(vo.partyId))) : ""}</td>
+      ${first ? `<td class="mg"${n > 1 ? ` rowspan="${n}"` : ""}>${fd ? `<span class="fd"><b>${esc(fd.no)}</b>${esc(hk(fd.name))}</span>` : ""}</td>
+      <td class="mg"${n > 1 ? ` rowspan="${n}"` : ""}>${esc(hk(vo._partyName || partyLabel(vo.partyId)))}</td>` : ""}
       <td class="memo">${esc(hk([...new Set([debits[i] && debits[i].memo, credits[i] && credits[i].memo].filter(Boolean))].join(" ／ ")))}${first && vo.late ? ` <span class="chip late">後日記帳 ${esc(fmtMD(vo.entryDate))}</span>` : ""}${first ? kindChip(vo) : ""}${(() => { const l = [debits[i], credits[i]].find((x) => x && x.biz === "biz" && ["expense", "revenue"].includes((state.accountsById[x.accId] || {}).kind)); return l ? ' <span class="chip biz">事業</span>' : ""; })()}</td>
       <td class="amt num ${isRev ? "inc" : ""}">${first ? (isRev ? "+" : "") + yen(total) : ""}</td>
       <td class="mk">${first ? esc(vo.mark || "") : ""}</td>

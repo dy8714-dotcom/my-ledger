@@ -1,5 +1,5 @@
 // 入力欄＋候補の一覧（番号・よみ・文字で絞り込み）
-import { esc, norm } from "./util.js?v=0.2I11h";
+import { esc, norm } from "./util.js?v=0.2I11i";
 
 // 小さいほど上に出す。-1は候補に出さない
 function score(item, q) {
@@ -132,6 +132,7 @@ export function createCombo(host, opts) {
     getValue: () => ({ id: selId, newName }),
     setValue(id) { selId = id || null; newName = null; restore(); },
     clear() { selId = null; newName = null; restore(); },
+    setNew(name) { selId = null; newName = name || null; restore(); },
     focus() { input.focus(); },
     isEmpty: () => !selId && !newName
   };
