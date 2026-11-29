@@ -1,11 +1,11 @@
 // 売上帳簿（手順I11j）：売上の記帳（売掛金・前受金・小口現金の自動振り分け）／売掛金の入金／前受金の精算／取引先ごとの設定
-import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I11k";
-import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I11k";
+import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I11l";
+import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I11l";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { partyBalancesAuto } from "./settle.js?v=0.2I11k";
-import { shiftBusiness } from "./holidays.js?v=0.2I11k";
-import { askClosedConfirm } from "./monthend.js?v=0.2I11k";
-import { previewTableHtml } from "./entry.js?v=0.2I11k";
+import { partyBalancesAuto } from "./settle.js?v=0.2I11l";
+import { shiftBusiness } from "./holidays.js?v=0.2I11l";
+import { askClosedConfirm } from "./monthend.js?v=0.2I11l";
+import { previewTableHtml } from "./entry.js?v=0.2I11l";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 const fmtMD = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8, 10), 10)}`;
@@ -179,6 +179,51 @@ function showPreview({ date, partyId, lines }) {
   });
 }
 
+// ---------- 取引先ごとの残高をそろえる（基準月末の内訳を、売掛金と前受金について登録する） ----------
+const monthIdx = (m) => { const [y, mm] = String(m).split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
+export function balanceAtBase(list, no) {
+  const a = accByNo(no); if (!a) return 0;
+  const base = monthIdx(state.baseMonth || "26.11"), sign = a.kind === "asset" ? 1 : -1;
+  return list.filter((v) => !v.deleted && monthIdx(v.month) <= base).reduce((s, v) => s + (v.lines || []).filter((l) => l.accId === a.id).reduce((x, l) => x + (l.side === "debit" ? 1 : -1) * sign * (l.amount || 0), 0), 0);
+}
+function openSetup(list, done) {
+  const base = state.baseMonth || "26.11";
+  const defs = [{ no: 20, name: "売掛金" }, { no: 39, name: "前受金" }];
+  const parties = SET.items.map((i) => i.partyId);
+  const sect = defs.map((d) => {
+    const target = balanceAtBase(list, d.no);
+    const have = (state.openings || []).filter((o) => o.key === "p" + d.no && o.partyId);
+    const init = (pid, i) => (have.length ? (have.find((o) => o.partyId === pid) || {}).amount || 0 : i === 0 ? Math.max(target, 0) : 0);
+    return { ...d, target, rows: parties.map((pid, i) => ({ pid, amt: init(pid, i) })) };
+  });
+  openModal(`<div class="dialog" role="dialog" aria-modal="true" style="max-width:600px"><h2>取引先ごとの残高をそろえる</h2>
+    <p class="note">基準月（${esc(base)}月度）の終わりに、実際に残っている売掛金と前受金を、取引先ごとに入れます。ここを登録すると、これ以前の仕訳の取引先は数えず、この金額から数え始めます。貸借内訳の「基準月末の内訳を登録」と同じものです。</p>
+    ${sect.map((c) => `<h3 style="margin:14px 0 4px">${esc(c.name)}（${esc(base)}月度末の残高 ¥${yen(c.target)}）</h3>
+      <table class="tbl" style="min-width:0"><tbody>${c.rows.map((r) => `<tr><td>${esc(partyName(r.pid))}</td><td><input type="text" inputmode="numeric" class="amt" style="width:140px;text-align:right" data-no="${c.no}" data-pid="${esc(r.pid)}" value="${r.amt || 0}"></td></tr>`).join("")}</tbody></table>
+      <p class="note" data-rest="${c.no}"></p>`).join("")}
+    <p class="note" id="su-msg"></p>
+    <div class="actions"><button type="button" class="sub" id="su-cancel">閉じる</button><button type="button" class="primary" id="su-save">保存</button></div></div>`);
+  const sums = () => sect.forEach((c) => {
+    const t = [...document.querySelectorAll(`#modal input[data-no="${c.no}"]`)].reduce((x, el) => x + (parseAmount(el.value) || 0), 0);
+    const rest = c.target - t;
+    document.querySelector(`#modal [data-rest="${c.no}"]`).textContent = `入力した合計 ¥${yen(t)}　／　残り ¥${yen(rest)}${rest === 0 ? " ✓" : "（取引先なしのまま残ります）"}`;
+  });
+  sums();
+  $("modal").oninput = sums;
+  $("su-cancel").addEventListener("click", () => { $("modal").oninput = null; closeModal(); });
+  $("su-save").addEventListener("click", async () => {
+    $("su-save").disabled = true; $("su-msg").textContent = "保存中…";
+    try {
+      const items = [];
+      document.querySelectorAll("#modal input[data-no]").forEach((el) => { const amt = parseAmount(el.value) || 0; if (amt) items.push({ key: "p" + el.dataset.no, partyId: el.dataset.pid, label: "", amount: amt }); });
+      const all = [...(state.openings || []).filter((o) => o.key !== "p20" && o.key !== "p39"), ...items];
+      await setDoc(doc(col("meta"), "openings"), { items: all, baseMonth: state.baseMonth || null, updatedAt: Date.now() });
+      state.openings = all;
+      $("modal").oninput = null; closeModal(); done();
+    } catch (err) { $("su-save").disabled = false; $("su-msg").textContent = "保存に失敗しました：" + (err.code || err.message); }
+  });
+}
+
 // 売上帳簿の一時保存
 let SDRAFTS = null;
 async function ensureSalesDrafts() {
@@ -281,7 +326,8 @@ async function renderSale(body) {
       ${SET.items.map((it) => row(esc(partyName(it.partyId)), arBy[it.partyId] || 0, prBy[it.partyId] || 0, salesTotals(list, it.partyId, date), it.partyId === pid)).join("")}
       ${arRest || prRest ? row(`<span class="note">取引先なし・その他</span>`, arRest, prRest, null, false) : ""}
       <tr class="sum"><td><strong>合計</strong></td><td class="amt num"><strong>${yen(totalBalance(list, 20, date))}</strong></td><td class="amt num"><strong>${yen(totalBalance(list, 39, date))}</strong></td><td class="amt num"><strong>${yen(tot.month)}</strong></td><td class="amt num"><strong>${yen(tot.year)}</strong></td></tr></tbody></table>
-      ${arRest || prRest ? `<p class="note">「取引先なし・その他」は、取引先が付いていない（または別の取引先の）残高です。試算表の合計と合わせてあります。貸借内訳の「取引先を付け替える」で、Uber や Rocket Now に付け替えられます。</p>` : ""}`;
+      ${arRest || prRest ? `<p class="note">「取引先なし・その他」は、取引先が付いていない（または別の取引先の）残高です。試算表の合計と合わせてあります。<button type="button" class="sub" id="sb-setup">取引先ごとの残高をそろえる</button>（基準月末の内訳を、ここで登録できます）</p>` : ""}`;
+    if (q("sb-setup")) q("sb-setup").addEventListener("click", () => openSetup(list, () => renderSales()));
     recompute();
   }
   ["sb-sales", "sb-cash"].forEach((id) => q(id).addEventListener("input", recompute));
@@ -394,12 +440,14 @@ function payCard(d, i) {
       <div class="in"><label>入金日</label><input type="date" data-f="date" value="${esc(d.pay)}"></div>
       <div class="in"><label>実際の入金額</label><input type="text" inputmode="numeric" data-f="amt" class="amt" value="${d.expected}"></div>
       <div class="in"><label>入金先の口座</label><select data-f="bank">${bankOptions(it.bankNo || 11)}</select></div>
-      <div class="in" data-f="diffwrap" hidden><label>差額の科目</label><select data-f="diffacc"></select></div>
+      <div class="in" data-f="diffwrap" hidden><label>差額の扱い</label><select data-f="mode"><option value="acc">科目に入れる（手数料など）</option><option value="keep">売掛金に残す（まだ入金されていない分）</option></select><select data-f="diffacc" style="margin-top:4px"></select></div>
     </div>
     <p class="note" data-f="diffnote"></p>
     <div class="vactions"><button type="button" class="primary" data-f="ok">記帳する</button><button type="button" class="sub" data-f="skip">今回は記帳しない</button><span class="vmsg" data-f="msg"></span></div></div>`;
 }
-function payLines(expected, actual, bankNo, diffNo, date) {
+function payLines(expected, actual, bankNo, diffNo, date, keep) {
+  // keep：実際の入金が予定より少ないとき、差額は売掛金に残す（まだ入金されていない分）
+  if (keep && actual < expected) return [{ side: "debit", no: bankNo, amount: actual, biz: "life", memo: "売掛金回収" }, { side: "credit", no: 20, amount: actual, biz: "life", memo: "売掛金回収" }];
   const L = [{ side: "debit", no: bankNo, amount: actual, biz: "life", memo: "売掛金回収" }, { side: "credit", no: 20, amount: expected, biz: "life", memo: "売掛金回収" }];
   const diff = actual - expected;
   if (diff < 0) L.push({ side: "debit", no: diffNo, amount: -diff, biz: "life", memo: "入金の差額" });
@@ -414,13 +462,15 @@ function wirePay(d, i, list) {
   const upd = () => {
     const actual = parseAmount(f("amt").value) || 0, diff = actual - d.expected;
     f("diffwrap").hidden = diff === 0;
+    const keep = diff < 0 && f("mode").value === "keep";
+    f("mode").hidden = diff > 0; f("diffacc").hidden = keep;
     if (diff !== 0) {
       const want = diff < 0 ? 75 : 49;
       if (!f("diffacc").innerHTML || Number(f("diffacc").dataset.dir) !== Math.sign(diff)) { f("diffacc").innerHTML = diffOptions(want); f("diffacc").dataset.dir = String(Math.sign(diff)); }
     }
-    f("diffnote").textContent = diff === 0 ? "" : diff < 0 ? `予定より ¥${yen(-diff)} 少ない入金です。差額は、選んだ科目の借方に入ります。` : `予定より ¥${yen(diff)} 多い入金です。差額は、選んだ科目の貸方に入ります。`;
+    f("diffnote").textContent = diff === 0 ? "" : keep ? `予定より ¥${yen(-diff)} 少ない入金です。差額は、売掛金に残ります。` : diff < 0 ? `予定より ¥${yen(-diff)} 少ない入金です。差額は、選んだ科目の借方に入ります。` : `予定より ¥${yen(diff)} 多い入金です。差額は、選んだ科目の貸方に入ります。`;
   };
-  f("amt").addEventListener("input", upd);
+  f("amt").addEventListener("input", upd); f("mode").addEventListener("change", upd);
   f("skip").addEventListener("click", async () => {
     SET.skipKeys = [...(SET.skipKeys || []), d.key];
     try { await writeSettings(); renderSales(); } catch (err) { f("msg").textContent = "失敗しました：" + (err.code || err.message); }
@@ -431,7 +481,7 @@ function wirePay(d, i, list) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { f("msg").textContent = "入金日を入れてください。"; return; }
     if (!(actual > 0)) { f("msg").textContent = "入金額を入れてください。"; return; }
     const diffNo = Number(f("diffacc").value) || 75;
-    const lines = payLines(d.expected, actual, Number(f("bank").value), diffNo, date);
+    const lines = payLines(d.expected, actual, Number(f("bank").value), diffNo, date, f("mode").value === "keep");
     if (previewOn() && !(await showPreview({ date, partyId: d.partyId, lines }))) return;
     f("ok").disabled = true;
     try {

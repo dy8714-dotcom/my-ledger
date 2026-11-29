@@ -1,8 +1,8 @@
 // 精算の引き当て（手順I11h）：記帳画面に「残っている取引先と残高」を出す／貸借内訳で取引先を付け替える
-import { state, col, db, loadVouchers } from "./state.js?v=0.2I11k";
-import { $, esc, yen, hk, openModal, closeModal, showError } from "./util.js?v=0.2I11k";
+import { state, col, db, loadVouchers } from "./state.js?v=0.2I11l";
+import { $, esc, yen, hk, openModal, closeModal, showError } from "./util.js?v=0.2I11l";
 import { doc, writeBatch, serverTimestamp, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { downloadFullBackup } from "./backup.js?v=0.2I11k";
+import { downloadFullBackup } from "./backup.js?v=0.2I11l";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
@@ -25,11 +25,8 @@ export function partyBalances(list, no, { baseMonth = state.baseMonth || null, o
   openings.filter((o) => o.key === "p" + no && o.partyId).forEach((o) => { by[o.partyId] = (by[o.partyId] || 0) + (o.amount || 0); });
   return by;
 }
-// 売上帳簿用：その科目の「基準月末の内訳」をまだ登録していないときは、基準月で切らずに、取引先が付いた仕訳をすべて数える
-export function partyBalancesAuto(list, no) {
-  const hasOpen = (state.openings || []).some((o) => o.key === "p" + no && o.partyId);
-  return partyBalances(list, no, hasOpen ? {} : { baseMonth: null });
-}
+// 取引先ごとの残高（売上帳簿・月末チェック用）。基準月以前は数えず、基準月末の内訳（貸借内訳／売上帳簿の「残高をそろえる」）から数え始める
+export const partyBalancesAuto = (list, no) => partyBalances(list, no);
 // 前受金が残っている取引先：[{partyId, name, amt}]（月末チェック・売上帳簿用）
 export function prepaidList(list, date = "9999-12-31") {
   const by = partyBalancesAuto(list.filter((v) => !v.deleted && v.date <= date), 39);
