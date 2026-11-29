@@ -1,18 +1,19 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring } from "./state.js?v=0.2I11g";
-import { downloadFullBackup } from "./backup.js?v=0.2I11g";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I11g";
-import { printSelectedOnly } from "./print.js?v=0.2I11g";
-import { kindChip } from "./kinds.js?v=0.2I11g";
-import { renderRecBanner } from "./recurring.js?v=0.2I11g";
-import { askClosedConfirm } from "./monthend.js?v=0.2I11g";
-import { isClosed } from "./state.js?v=0.2I11g";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I11h";
+import { downloadFullBackup } from "./backup.js?v=0.2I11h";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I11h";
+import { printSelectedOnly } from "./print.js?v=0.2I11h";
+import { kindChip } from "./kinds.js?v=0.2I11h";
+import { renderRecBanner } from "./recurring.js?v=0.2I11h";
+import { askClosedConfirm } from "./monthend.js?v=0.2I11h";
+import { isClosed } from "./state.js?v=0.2I11h";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I11g";
-import { createCombo } from "./combo.js?v=0.2I11g";
+  from "./util.js?v=0.2I11h";
+import { candidates, relevantNos } from "./settle.js?v=0.2I11h";
+import { createCombo } from "./combo.js?v=0.2I11h";
 import { doc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I11g";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I11h";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -123,6 +124,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       <div class="in c5" data-k="bizmemowrap" hidden><label>生活のほうの摘要（空なら上の摘要と同じ）</label><input type="text" data-k="bizmemo" autocomplete="off"></div>
     </div>
     <div class="patbar" data-k="patbar" hidden></div>
+    <div class="patbar candbar" data-k="candbar" hidden></div>
     <div class="lines" data-k="lines" hidden>
       <div class="lhead"><span>区分</span><span>科目</span><span class="r">金額</span><span>税率</span><span>事業</span><span>摘要</span><span></span></div>
       <div data-k="linerows"></div>
@@ -145,6 +147,27 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
   const bizEl = q("biz"), bizAmtEl = q("bizamt"), bizAmtWrap = q("bizamtwrap");
   const bizMemoEl = q("bizmemo"), bizMemoWrap = q("bizmemowrap");
   const simpleEls = root.querySelectorAll(".simple");
+  const candbar = q("candbar");
+  let candSeq = 0;
+  // 精算になりそうな科目（貸方が売掛金・仮払金・仮払交通費／借方が仮受金・前受金・未払費用）のとき、残っている取引先と残高を出す
+  async function updateCand() {
+    const my = ++candSeq;
+    const noOf = (id) => { const a = state.accountsById[id]; return a ? a.no : -1; };
+    const dn = [], cn = [];
+    if (detail) rows.forEach((r) => { const n = noOf(r.acc.getValue().id); (r.sideEl.value === "credit" ? cn : dn).push(n); });
+    else { dn.push(noOf(debit.getValue().id)); cn.push(noOf(credit.getValue().id)); }
+    const nos = relevantNos(dn, cn);
+    if (!nos.length) { candbar.hidden = true; candbar.innerHTML = ""; return; }
+    let list; try { list = await loadAllVouchers(); } catch (err) { console.error("[精算の候補]", err); return; }
+    if (my !== candSeq) return;
+    const cs = candidates(list, nos);
+    candbar.hidden = cs.length === 0;
+    candbar.innerHTML = cs.map((c) => `<span class="note">${esc(c.no + " " + c.accName)}が残っている取引先（押すと取引先に入ります）：</span>` + c.rows.map((r) => `<button type="button" class="pat" data-pid="${esc(r.partyId)}">${esc(hk(r.name))}<span class="n">¥${yen(r.amt)}</span></button>`).join("")).join("<br>");
+  }
+  candbar.addEventListener("click", (ev) => {
+    const b = ev.target.closest("button[data-pid]"); if (!b) return;
+    party.setValue(b.dataset.pid); refreshParty(party.getValue(), true);
+  });
   const viaEl = q("via"), viaWrap = q("viawrap");
   viaEl.innerHTML = `<option value="">なし</option>` + (state.bnpl || []).filter((b) => b.active !== false).map((b) => `<option value="${esc(b.id)}">${esc(b.name)}</option>`).join("");
   // 貸方に「41 未払費用」があるときだけ、後払いの選択を出す
@@ -193,7 +216,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
   function updateBizUI() {
     bizAmtWrap.hidden = bizMemoWrap.hidden = detail || bizEl.value !== "split";
   }
-  const onAcc = () => { defaultTax(); defaultBiz(); updateVia(); };
+  const onAcc = () => { defaultTax(); defaultBiz(); updateVia(); updateCand(); };
   bizEl.addEventListener("change", () => { bizTouched = true; updateBizUI(); if (bizEl.value === "split") bizAmtEl.focus(); });
   bizAmtEl.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); bizMemoEl.focus(); } });
   bizMemoEl.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); save(); } });
@@ -334,10 +357,11 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     r.bizEl.addEventListener("change", () => { r.bizTouched = true; });
     r.acc = createCombo(g("acc"), {
       getItems: accountItems, labelOf: accLabel,
-      onChange(v) { if (!r.taxTouched) r.taxEl.value = accTax(v.id); syncBiz(); updateVia(); },
+      onChange(v) { if (!r.taxTouched) r.taxEl.value = accTax(v.id); syncBiz(); updateVia(); updateCand(); },
       onEnter: () => lineFocus(r, "amount")
     });
     r.sideEl.value = init.side || "debit";
+    r.sideEl.addEventListener("change", () => { updateVia(); updateCand(); });
     if (init.accId) r.acc.setValue(init.accId);
     r.amountEl.value = init.amount || "";
     r.taxEl.value = String(init.tax != null ? init.tax : 0);
@@ -386,7 +410,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       addRow({ side: "credit", accId: credit.getValue().id, amount: amt, tax: taxEl.value, taxSet: true, biz: bz });
     }
     q("addline").textContent = "＋ 行を追加";
-    updateVia();
+    updateVia(); updateCand();
   }
 
   function leaveDetail() {
@@ -396,7 +420,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     linesBox.hidden = true;
     simpleEls.forEach((e) => { e.hidden = false; });
     updateBizUI();
-    updateVia();
+    updateVia(); updateCand();
   }
 
   function addLine() {
@@ -493,7 +517,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     leaveDetail();
     autoMemo = null;
     debit.clear(); credit.clear(); field.clear(); party.clear();
-    memoEl.value = ""; amountEl.value = ""; markEl.value = ""; viaEl.value = ""; viaWrap.hidden = true;
+    memoEl.value = ""; amountEl.value = ""; markEl.value = ""; viaEl.value = ""; viaWrap.hidden = true; candbar.hidden = true; candbar.innerHTML = "";
     taxEl.value = "0"; taxTouched = false;
     bizEl.value = "life"; bizAmtEl.value = ""; bizMemoEl.value = ""; bizTouched = false; updateBizUI();
     dateEl.value = defaultDate();

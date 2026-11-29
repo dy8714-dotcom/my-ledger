@@ -1,8 +1,9 @@
 // 貸借内訳（9章・I8a）：科目の残高と、内訳（取引先ごと・固定資産ごと）の合計を照合する
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I11g";
-import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I11g";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I11h";
+import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I11h";
 import { setDoc, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { bsAt } from "./statements.js?v=0.2I11g";
+import { bsAt } from "./statements.js?v=0.2I11h";
+import { openReassign } from "./settle.js?v=0.2I11h";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const labelOf = (idx) => `${2000 + Math.floor(idx / 12)}年${(idx % 12) + 1}月`;
@@ -161,7 +162,7 @@ function draw(list) {
       (g.unit ? `<tr class="tot"><td>内訳の合計</td><td></td><td class="r num">${g.qtyTotal || 0}${esc(g.unit)}</td><td class="r num">${num(g.total)}</td></tr>` : `<tr class="tot"><td>内訳の合計</td><td class="r num">${num(g.total)}</td><td></td></tr>`);
     return `<section class="bkgrp${open ? "" : " bkclosed"}" data-key="${g.key}">
       <button type="button" class="bkhead"><span><span class="bkarrow">▸</span> ${esc(g.title)} <span class="note">（${esc(g.sub)}）</span></span><span class="${g.ok ? "bk-ok" : "bk-ng"}">${g.ok ? "✓" : "⚠"}　${yen(g.bal)}</span></button>
-      <div class="bkbody"><div class="bkact">${g.snap ? `<button type="button" class="sub bksn" data-key="${g.key}">この月の内訳を入力${g.empty ? "" : "（入力済み）"}</button>` : `<button type="button" class="sub bkop" data-key="${g.key}">基準月末の内訳を登録${g.opTotal ? "（登録済み " + yen(g.opTotal) + "）" : ""}</button>`}</div><table class="tbl tb st">${g.unit ? `<colgroup><col style="width:40%"><col style="width:20%"><col style="width:16%"><col style="width:24%"></colgroup><thead><tr><th>${esc(g.labelName)}</th><th class="r">1${esc(g.unit)}の金額</th><th class="r">${esc(g.unit)}数</th><th class="r">金額（小計）</th></tr></thead>` : `<colgroup><col style="width:34%"><col style="width:22%"><col style="width:44%"></colgroup><thead><tr><th>${g.fixed ? "品名" : g.snap ? esc(g.labelName) : "取引先"}</th><th class="r">金額</th><th>備考</th></tr></thead>`}<tbody>${rows}</tbody></table></div></section>`;
+      <div class="bkbody"><div class="bkact">${/^p\d+$/.test(g.key) ? `<button type="button" class="sub bkre" data-no="${g.key.slice(1)}">取引先を付け替える</button> ` : ""}${g.snap ? `<button type="button" class="sub bksn" data-key="${g.key}">この月の内訳を入力${g.empty ? "" : "（入力済み）"}</button>` : `<button type="button" class="sub bkop" data-key="${g.key}">基準月末の内訳を登録${g.opTotal ? "（登録済み " + yen(g.opTotal) + "）" : ""}</button>`}</div><table class="tbl tb st">${g.unit ? `<colgroup><col style="width:40%"><col style="width:20%"><col style="width:16%"><col style="width:24%"></colgroup><thead><tr><th>${esc(g.labelName)}</th><th class="r">1${esc(g.unit)}の金額</th><th class="r">${esc(g.unit)}数</th><th class="r">金額（小計）</th></tr></thead>` : `<colgroup><col style="width:34%"><col style="width:22%"><col style="width:44%"></colgroup><thead><tr><th>${g.fixed ? "品名" : g.snap ? esc(g.labelName) : "取引先"}</th><th class="r">金額</th><th>備考</th></tr></thead>`}<tbody>${rows}</tbody></table></div></section>`;
   }).join("");
 
   const gapBadge = `<span class="${r.bs.gap === 0 ? "okbadge" : "warnbadge"}">貸借一致 ${r.bs.gap === 0 ? "✓" : "✗ 差額 " + yen(r.bs.gap)}</span> <span class="${r.groups.every((g) => g.ok) ? "okbadge" : "warnbadge"}">内訳照合 ${r.groups.every((g) => g.ok) ? "✓" : "⚠ " + r.ngCount + "件"}</span>`;
@@ -193,6 +194,7 @@ function draw(list) {
       state.baseMonth = m; draw(list);
     } catch (err) { showError("基準月の保存に失敗しました：" + (err.code || err.message)); }
   });
+  document.querySelectorAll(".bkre").forEach((b) => b.addEventListener("click", () => openReassign(Number(b.dataset.no), list, () => renderBreakdown())));
   $("bk-print").addEventListener("click", () => window.print());
   $("bk-csv").addEventListener("click", () => {
     const L = [["科目", "内訳", "金額"].map(q).join(",")];
