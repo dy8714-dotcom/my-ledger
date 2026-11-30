@@ -1,9 +1,9 @@
 // 貸借内訳（9章・I8a）：科目の残高と、内訳（取引先ごと・固定資産ごと）の合計を照合する
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I11n";
-import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I11n";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I11o";
+import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I11o";
 import { setDoc, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { bsAt } from "./statements.js?v=0.2I11n";
-import { openReassign } from "./settle.js?v=0.2I11n";
+import { bsAt } from "./statements.js?v=0.2I11o";
+import { openReassign } from "./settle.js?v=0.2I11o";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const labelOf = (idx) => `${2000 + Math.floor(idx / 12)}年${(idx % 12) + 1}月`;
@@ -269,6 +269,13 @@ function openOpening(g, redraw) {
       closeModal(); redraw();
     } catch (err) { $("op-save").disabled = false; $("op-msg").textContent = "保存に失敗しました：" + (err.code || err.message); }
   };
+}
+
+// 残高合わせの画面から、商品券・ポイントの月末の内訳を開く
+export function openSnapshotFor(no, month, bal, redraw) {
+  const d = SNAP_DEFS.find((x) => x.nos.includes(no)), a = state.accounts.find((x) => x.no === no);
+  if (!d || !a) return;
+  openSnapshot({ key: d.key, mkey: month, title: `${a.no} ${a.name}`, labelName: d.labelName, unit: d.unit, bal }, redraw);
 }
 
 // ---------- 月末の内訳（商品券・ポイント・その他銀行・金融資産）：その月の内訳を手で入れる ----------

@@ -1,9 +1,9 @@
 // 月末の残高合わせ（手順I11m）：実際の残高を入れると、差額の仕訳（種別：残高合わせ）を作る
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I11n";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I11n";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I11o";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I11o";
 import { doc, getDoc, setDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { SNAP_DEFS, normSnap } from "./breakdown.js?v=0.2I11n";
-import { previewTableHtml } from "./entry.js?v=0.2I11n";
+import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I11o";
+import { previewTableHtml } from "./entry.js?v=0.2I11o";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const DEFAULT_NOS = [1, 2, 21, 24];
@@ -18,10 +18,18 @@ let CFG = null; // { nos:[], log:{ "26.11": { accId: 実際の残高 } } }
 export async function loadAdjustCfg(force) {
   if (CFG && !force) return CFG;
   const [s, l] = await Promise.all([getDoc(doc(col("meta"), "adjustSettings")), getDoc(doc(col("meta"), "adjustLog"))]);
-  CFG = { nos: s.exists() && Array.isArray(s.data().nos) ? s.data().nos : DEFAULT_NOS.slice(), log: l.exists() ? l.data().items || {} : {} };
+  CFG = { nos: s.exists() && Array.isArray(s.data().nos) ? s.data().nos : null, log: l.exists() ? l.data().items || {} : {} };
   return CFG;
 }
 export const resetAdjustCfg = () => { CFG = null; };
+
+// 対象の科目：設定で選んだもの。選んでいなければ、残高のある現金・預金・電子マネー（0〜19）と、商品券・ポイント
+export function targetNos(all, month, cfg) {
+  if (Array.isArray(cfg.nos)) return cfg.nos;
+  const end = lastDayOf(month);
+  const cash = state.accounts.filter((a) => !a.hidden && a.kind === "asset" && a.no >= 0 && a.no <= 19 && bookBalance(all, a.id, end) !== 0).map((a) => a.no);
+  return [...cash, ...[21, 24].filter((no) => accByNo(no) && !accByNo(no).hidden)].sort((p, q) => p - q);
+}
 
 // 指定した日までの、その科目の帳簿残高（借方−貸方）。excludeId の仕訳（その月の今ある残高合わせ）は含めない
 export function bookBalance(list, accId, date, excludeId) {
@@ -57,7 +65,7 @@ export function planAdjust(acc, book, actual) {
 // その月度の残高合わせが済んでいるか（月次締めのチェック用）。戻り値 { ok, todo:[科目名] }
 export function adjustStatus(all, month, cfg) {
   const end = lastDayOf(month), todo = [];
-  (cfg.nos || []).forEach((no) => {
+  targetNos(all, month, cfg).forEach((no) => {
     const a = accByNo(no); if (!a || a.hidden) return;
     const book = bookBalance(all, a.id, end);
     if (SNAP_KEY[no]) {
@@ -133,7 +141,8 @@ export async function renderAdjust(view) {
   let all, cfg;
   try { all = await loadAllVouchers(); cfg = await loadAdjustCfg(); }
   catch (err) { view.innerHTML = ""; showError("読み込みに失敗しました：" + (err.code || err.message)); return; }
-  const accs = cfg.nos.map(accByNo).filter((a) => a && !a.hidden);
+  const nosNow = targetNos(all, month, cfg);
+  const accs = nosNow.map(accByNo).filter((a) => a && !a.hidden);
   const rows = accs.map((a) => {
     const exId = adjId(a.id, month), existing = all.find((v) => v.id === exId && !v.deleted) || null;
     const book = bookBalance(all, a.id, end, exId);
@@ -154,15 +163,15 @@ export async function renderAdjust(view) {
       <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>科目</th><th class="amt">帳簿の残高</th><th class="amt">実際の残高</th><th class="amt">差額</th><th>仕訳案</th></tr></thead><tbody>
       ${rows.map((r, i) => `<tr data-i="${i}"><td>${esc(r.acc.no)} ${esc(hk(r.acc.name))} <button type="button" class="sub" data-led="${esc(r.acc.id)}">元帳</button></td>
         <td class="amt">${yen(r.book)}</td>
-        <td class="amt">${r.snap !== undefined ? (r.snap === null ? `<span class="note">内訳が未入力</span>` : `内訳 ${yen(r.snap)}`) : `<input type="text" inputmode="numeric" class="amt" style="width:110px;text-align:right" data-act="${i}" value="${r.init !== undefined ? r.init : ""}" aria-label="実際の残高">`}</td>
+        <td class="amt">${r.snap !== undefined ? (r.snap === null ? `<span class="note">内訳が未入力</span>` : `内訳 ${yen(r.snap)}`) + ` <button type="button" class="sub" data-snap="${r.acc.no}">月末の内訳</button>` : `<input type="text" inputmode="numeric" class="amt" style="width:110px;text-align:right" data-act="${i}" value="${r.init !== undefined ? r.init : ""}" aria-label="実際の残高">`}</td>
         <td class="amt" data-diff="${i}"></td><td class="note" data-plan="${i}"></td></tr>`).join("")}
       </tbody></table></div>
       <p class="note" id="ad-msg"></p>
       <div class="actions" style="justify-content:flex-start"><button type="button" class="sub" id="ad-pv">プレビュー</button><button type="button" class="primary" id="ad-save">登録</button>
         <label class="note"><input type="checkbox" id="ad-pvreq" ${previewOn() ? "checked" : ""}> 登録の前に、必ずプレビューを見る</label></div>
       <p class="note">差額の仕訳は、分野「68」・種別「残高合わせ」で、${esc(end)}の日付に入ります。現金・預金・電子マネーは、実際が多ければ貸方「49 雑収入」、少なければ借方「75 雑費」。商品券・ポイントは、貸借内訳の月末の内訳の合計との差で、増えたら「84 商品評価益」、減ったら「85 商品評価損」です。</p>
-      <details style="margin-top:8px"><summary class="note">対象の科目を選ぶ（月次締めのチェック対象）</summary>
-        <div id="ad-cfg" style="display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 0">${candidates.map((a) => `<label><input type="checkbox" data-no="${a.no}" ${cfg.nos.includes(a.no) ? "checked" : ""}> ${esc(a.no)} ${esc(hk(a.name))}</label>`).join("")}</div></details>
+      <details open style="margin-top:8px"><summary class="note">対象の科目を選ぶ（残高のある現金・預金・電子マネーは、初めから入ります。月次締めのチェック対象にもなります）</summary>
+        <div id="ad-cfg" style="display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 0">${candidates.map((a) => `<label><input type="checkbox" data-no="${a.no}" ${nosNow.includes(a.no) ? "checked" : ""}> ${esc(a.no)} ${esc(hk(a.name))}</label>`).join("")}</div></details>
     </section>`;
   $("ad-prev").addEventListener("click", () => { me.month = shiftMonth(month, -1); me.date = ""; renderAdjust(view); });
   $("ad-next").addEventListener("click", () => { me.month = shiftMonth(month, 1); me.date = ""; renderAdjust(view); });
@@ -172,6 +181,10 @@ export async function renderAdjust(view) {
     state.lg.preset = { accountId: b.dataset.led, side: "both", fromM: month, toM: month };
     state.tab = "ledger";
     document.querySelector('#nav [data-tab="ledger"]').click();
+  }));
+  view.querySelectorAll("button[data-snap]").forEach((b) => b.addEventListener("click", () => {
+    const no = Number(b.dataset.snap), r = rows.find((x) => x.acc.no === no);
+    openSnapshotFor(no, month, r ? r.book : 0, () => renderAdjust(view));
   }));
   view.querySelectorAll("#ad-cfg input[data-no]").forEach((c) => c.addEventListener("change", async () => {
     const nos = [...view.querySelectorAll("#ad-cfg input[data-no]")].filter((x) => x.checked).map((x) => Number(x.dataset.no));
