@@ -1,11 +1,11 @@
 // 売上帳簿（手順I11j）：売上の記帳（売掛金・前受金・小口現金の自動振り分け）／売掛金の入金／前受金の精算／取引先ごとの設定
-import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I11l";
-import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I11l";
+import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I11m";
+import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I11m";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { partyBalancesAuto } from "./settle.js?v=0.2I11l";
-import { shiftBusiness } from "./holidays.js?v=0.2I11l";
-import { askClosedConfirm } from "./monthend.js?v=0.2I11l";
-import { previewTableHtml } from "./entry.js?v=0.2I11l";
+import { partyBalancesAuto } from "./settle.js?v=0.2I11m";
+import { shiftBusiness } from "./holidays.js?v=0.2I11m";
+import { askClosedConfirm } from "./monthend.js?v=0.2I11m";
+import { previewTableHtml } from "./entry.js?v=0.2I11m";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 const fmtMD = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8, 10), 10)}`;
@@ -40,12 +40,12 @@ export function labelOfSplit(sp) {
 export function saleLines(sp, date) {
   const md = fmtMD(date);
   const L = [];
-  if (sp.C > 0) L.push({ side: "debit", no: 1, amount: sp.C, biz: "life", memo: "" });
-  if (sp.useP > 0) L.push({ side: "debit", no: 39, amount: sp.useP, biz: "life", memo: "前受金の相殺" });
-  if (sp.newAR > 0) L.push({ side: "debit", no: 20, amount: sp.newAR, biz: "life", memo: "" });
+  if (sp.C > 0) L.push({ side: "debit", no: 1, amount: sp.C, biz: "biz", memo: "" });
+  if (sp.useP > 0) L.push({ side: "debit", no: 39, amount: sp.useP, biz: "biz", memo: "前受金の相殺" });
+  if (sp.newAR > 0) L.push({ side: "debit", no: 20, amount: sp.newAR, biz: "biz", memo: "" });
   if (sp.S > 0) L.push({ side: "credit", no: 48, amount: sp.S, biz: "biz", memo: `売上${md}` });
-  if (sp.recA > 0) L.push({ side: "credit", no: 20, amount: sp.recA, biz: "life", memo: "売掛金回収" });
-  if (sp.newP > 0) L.push({ side: "credit", no: 39, amount: sp.newP, biz: "life", memo: "現金受取過剰分" });
+  if (sp.recA > 0) L.push({ side: "credit", no: 20, amount: sp.recA, biz: "biz", memo: "売掛金回収" });
+  if (sp.newP > 0) L.push({ side: "credit", no: 39, amount: sp.newP, biz: "biz", memo: "現金受取過剰分" });
   return L;
 }
 
@@ -144,7 +144,7 @@ async function writeVoucher({ date, partyId, lines, extra = {} }) {
   const today = ymd(new Date());
   const data = {
     month, seq, date, entryDate: today, late: today > date, fieldId: fd ? fd.id : "", partyId: partyId || "", mark: "",
-    lines: lines.map((l) => ({ side: l.side, accId: accByNo(l.no).id, amount: l.amount, tax: l.tax || 0, memo: l.memo || "", tags: [], biz: l.biz || "life" })),
+    lines: lines.map((l) => ({ side: l.side, accId: accByNo(l.no).id, amount: l.amount, tax: l.tax || 0, memo: l.memo || "", tags: [], biz: l.biz || "biz" })),
     src: "sales", ...extra, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
   };
   await setDoc(doc(col("vouchers"), id), data, { merge: true });
@@ -166,7 +166,7 @@ function showPreview({ date, partyId, lines }) {
     const vo = {
       id: "preview", month, seq: month === state.month ? maxSeq(state.vouchers) + 1 : "自動", date, entryDate: today, late: today > date,
       fieldId: fd ? fd.id : "", partyId: partyId || "", mark: "",
-      lines: lines.map((l) => ({ side: l.side, accId: accByNo(l.no).id, amount: l.amount, tax: l.tax || 0, memo: l.memo || "", biz: l.biz || "life" }))
+      lines: lines.map((l) => ({ side: l.side, accId: accByNo(l.no).id, amount: l.amount, tax: l.tax || 0, memo: l.memo || "", biz: l.biz || "biz" }))
     };
     const d = sumSide(lines, "debit");
     openModal(`<div class="dialog wide" role="dialog" aria-modal="true"><h2>プレビュー（この内容で登録します）</h2>
@@ -447,11 +447,11 @@ function payCard(d, i) {
 }
 function payLines(expected, actual, bankNo, diffNo, date, keep) {
   // keep：実際の入金が予定より少ないとき、差額は売掛金に残す（まだ入金されていない分）
-  if (keep && actual < expected) return [{ side: "debit", no: bankNo, amount: actual, biz: "life", memo: "売掛金回収" }, { side: "credit", no: 20, amount: actual, biz: "life", memo: "売掛金回収" }];
-  const L = [{ side: "debit", no: bankNo, amount: actual, biz: "life", memo: "売掛金回収" }, { side: "credit", no: 20, amount: expected, biz: "life", memo: "売掛金回収" }];
+  if (keep && actual < expected) return [{ side: "debit", no: bankNo, amount: actual, biz: "biz", memo: "売掛金回収" }, { side: "credit", no: 20, amount: actual, biz: "biz", memo: "売掛金回収" }];
+  const L = [{ side: "debit", no: bankNo, amount: actual, biz: "biz", memo: "売掛金回収" }, { side: "credit", no: 20, amount: expected, biz: "biz", memo: "売掛金回収" }];
   const diff = actual - expected;
-  if (diff < 0) L.push({ side: "debit", no: diffNo, amount: -diff, biz: "life", memo: "入金の差額" });
-  if (diff > 0) L.push({ side: "credit", no: diffNo, amount: diff, biz: "life", memo: "入金の差額" });
+  if (diff < 0) L.push({ side: "debit", no: diffNo, amount: -diff, biz: "biz", memo: "入金の差額" });
+  if (diff > 0) L.push({ side: "credit", no: diffNo, amount: diff, biz: "biz", memo: "入金の差額" });
   return L;
 }
 function wirePay(d, i, list) {
@@ -514,7 +514,7 @@ async function renderPre(body) {
       const date = f("date").value, amt = parseAmount(f("amt").value) || 0;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { f("msg").textContent = "精算日を入れてください。"; return; }
       if (!(amt > 0 && amt <= r.amt)) { f("msg").textContent = `金額は、1円以上、前受金の残高（¥${yen(r.amt)}）以下で入れてください。`; return; }
-      const lines = [{ side: "debit", no: 39, amount: amt, biz: "life", memo: "現金受取過剰分精算" }, { side: "credit", no: Number(f("bank").value), amount: amt, biz: "life", memo: "現金受取過剰分精算" }];
+      const lines = [{ side: "debit", no: 39, amount: amt, biz: "biz", memo: "現金受取過剰分精算" }, { side: "credit", no: Number(f("bank").value), amount: amt, biz: "biz", memo: "現金受取過剰分精算" }];
       if (previewOn() && !(await showPreview({ date, partyId: r.partyId, lines }))) return;
       f("ok").disabled = true;
       try {

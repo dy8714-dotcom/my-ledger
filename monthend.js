@@ -1,13 +1,14 @@
 // 月末（手順I3）：金融資産の評価替え
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I11l";
-import { pendingDrafts } from "./assets.js?v=0.2I11l";
-import { monthStatus } from "./recurring.js?v=0.2I11l";
-import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I11l";
-import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I11l";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I11m";
+import { pendingDrafts } from "./assets.js?v=0.2I11m";
+import { monthStatus } from "./recurring.js?v=0.2I11m";
+import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I11m";
+import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I11m";
 import { doc, getDocs, writeBatch, setDoc, deleteField, serverTimestamp, arrayUnion } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { presetSalary } from "./salary.js?v=0.2I11l";
-import { schedule, listBnpl } from "./bnpl.js?v=0.2I11l";
-import { prepaidList } from "./settle.js?v=0.2I11l";
+import { presetSalary } from "./salary.js?v=0.2I11m";
+import { schedule, listBnpl } from "./bnpl.js?v=0.2I11m";
+import { prepaidList } from "./settle.js?v=0.2I11m";
+import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I11m";
 
 const EVAL_NOS = [26, 27, 28, 29, 30]; // 評価替えの対象（金融資産）
 // 評価益・評価損の科目：仮想通貨＝80/81、そのほか（株）＝82/83
@@ -56,13 +57,15 @@ export async function renderMonthEnd() {
   me.sub = me.sub || "close";
   $("view").innerHTML = `<div class="subtabs">
     <button type="button" data-sub="close" class="${me.sub === "close" ? "active" : ""}">月次締め</button>
-    <button type="button" data-sub="eval" class="${me.sub === "eval" ? "active" : ""}">評価替え</button></div><div id="me-body"></div>`;
+    <button type="button" data-sub="eval" class="${me.sub === "eval" ? "active" : ""}">評価替え</button>
+    <button type="button" data-sub="adjust" class="${me.sub === "adjust" ? "active" : ""}">残高合わせ</button></div><div id="me-body"></div>`;
   document.querySelector("#view .subtabs").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-sub]");
     if (!b) return;
     me.sub = b.dataset.sub; renderMonthEnd();
   });
   if (me.sub === "close") return renderClose($("me-body"));
+  if (me.sub === "adjust") return renderAdjust($("me-body"));
   return renderEval($("me-body"));
 }
 
@@ -228,8 +231,10 @@ async function renderClose(view) {
   const me = state.me, month = me.month, end = lastDayOf(month);
   view.innerHTML = `<p class="note">読み込み中…</p>`;
   let all, vals;
-  try { all = await loadAllVouchers(); vals = await loadValuations(); await loadClosings(); await loadAssets(); }
+  let adjCfg;
+  try { all = await loadAllVouchers(); vals = await loadValuations(); await loadClosings(); await loadAssets(); adjCfg = await loadAdjustCfg(); }
   catch (err) { view.innerHTML = ""; showError("読み込みに失敗しました：" + (err.code || err.message)); return; }
+  const adj = adjustStatus(all, month, adjCfg);
   const closing = (state.closings || []).find((c) => c.month === month);
   const closed = !!closing && closing.status === "closed";
   const upto = all.filter((v) => v.date <= end);
@@ -279,7 +284,7 @@ async function renderClose(view) {
         ${okPre ? "" : `<tr><td><span class="ng">⚠</span></td><td>前受金が残っている（確認のみ）</td><td class="note">${preList.map((r) => esc(hk(r.name)) + " ¥" + yen(r.amt)).join("、")}。次の売上で相殺されるか、売上帳簿の「前受金の精算」で精算します</td></tr>`}
         <tr><td>${mark(okDep)}</td><td>月割り償却の仕訳を登録した</td><td class="note">${okDep ? "未計上なし" : `未計上が${drafts.length}件あります（記帳画面の上の「確認する」から登録）`}</td></tr>
         <tr><td>${mark(okEval)}</td><td>金融資産の評価替えをした</td><td class="note">${okEval ? "残高のある科目はすべて入力済み" : `未入力：${evalMiss.map((a) => esc(a.no + a.name)).join("、")}（「評価替え」タブ）`}</td></tr>
-        <tr><td><input type="checkbox" id="cl-m2" ${manual.points ? "checked" : ""} ${closed ? "disabled" : ""}></td><td>ポイントの残高合わせ（任意）</td><td class="note">残高合わせの機能はまだないので、必要なら手で記帳してチェックします</td></tr>
+        <tr><td>${mark(adj.ok)}</td><td>残高合わせが済んでいる</td><td class="note">${adj.ok ? "対象の科目はすべて済み" : `未済：${adj.todo.map(esc).join("、")}　<button type="button" class="sub" id="cl-adj-go">残高合わせを開く</button>`}</td></tr>
         <tr><td>${mark(okNeg)}</td><td>現金・預金・電子マネーがマイナスになっていない</td><td class="note">${okNeg ? "マイナスの科目なし" : `月末にマイナス：${negCash.map((a) => esc(a.no + a.name) + " ¥" + yen(now[a.id])).join("、")}（チャージなどの記帳漏れがないか確認）`}</td></tr>
         <tr><td>${mark(okBal)}</td><td>貸借が一致している</td><td class="note">借方計 ¥${yen(dr)}／貸方計 ¥${yen(cr)}${bad ? `（借方と貸方が合わない仕訳が${bad}件）` : ""}</td></tr>
       </tbody></table></div>
@@ -321,7 +326,7 @@ async function renderClose(view) {
   }
   if ($("cl-rec-go")) $("cl-rec-go").addEventListener("click", async () => { state.month = month; try { await loadVouchers(); } catch (err) { console.error(err); } document.querySelector('#nav [data-tab="entry"]').click(); });
   if ($("cl-sal-go")) $("cl-sal-go").addEventListener("click", () => { presetSalary(month); document.querySelector('#nav [data-tab="salary"]').click(); });
-  if ($("cl-m2")) $("cl-m2").addEventListener("change", (e) => { manual.points = e.target.checked; });
+  if ($("cl-adj-go")) $("cl-adj-go").addEventListener("click", () => { me.sub = "adjust"; renderMonthEnd(); });
   if ($("cl-close")) $("cl-close").addEventListener("click", async () => {
     const miss = [];
     if (!okRec) miss.push("定期支払の記帳");
@@ -330,11 +335,12 @@ async function renderClose(view) {
     if (!okDep) miss.push("月割り償却");
     if (!okEval) miss.push("評価替え");
     if (!okNeg) miss.push("現金・預金のマイナス");
+    if (!adj.ok) miss.push("残高合わせ");
     if (!okBal) miss.push("貸借の一致");
     if (miss.length && !window.confirm(`次の項目がそろっていません：${miss.join("、")}\nそれでも締めますか？`)) return;
     $("cl-close").disabled = true;
     try {
-      await closeMonth(month, now, upto.length, { recurring: okRec, points: manual.points });
+      await closeMonth(month, now, upto.length, { recurring: okRec, points: adj.ok });
       me.justClosed = month; // 締めた直後は、バックアップの案内を出す
       try { await makeCopy(`月次締め ${month}`); me.copyNote = "Firestore内に控えを自動で作りました。"; }
       catch (err) { console.error("[控え]", err); me.copyNote = "Firestore内の控えは作れませんでした（設定→バックアップから手で作れます）。"; }

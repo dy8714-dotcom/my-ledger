@@ -1,8 +1,8 @@
 // 精算の引き当て（手順I11h）：記帳画面に「残っている取引先と残高」を出す／貸借内訳で取引先を付け替える
-import { state, col, db, loadVouchers } from "./state.js?v=0.2I11l";
-import { $, esc, yen, hk, openModal, closeModal, showError } from "./util.js?v=0.2I11l";
+import { state, col, db, loadVouchers } from "./state.js?v=0.2I11m";
+import { $, esc, yen, hk, openModal, closeModal, showError } from "./util.js?v=0.2I11m";
 import { doc, writeBatch, serverTimestamp, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { downloadFullBackup } from "./backup.js?v=0.2I11l";
+import { downloadFullBackup } from "./backup.js?v=0.2I11m";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const accByNo = (no) => state.accounts.find((a) => a.no === no);

@@ -1,9 +1,9 @@
 // 元帳・検索（条件で絞り込み、科目を1つ選ぶと残高を積み上げて表示）
-import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I11l";
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I11l";
-import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I11l";
-import { createCombo } from "./combo.js?v=0.2I11l";
-import { openEdit } from "./entry.js?v=0.2I11l";
+import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I11m";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I11m";
+import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I11m";
+import { createCombo } from "./combo.js?v=0.2I11m";
+import { openEdit } from "./entry.js?v=0.2I11m";
 import { doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";

@@ -1,20 +1,20 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I11l";
-import { downloadFullBackup } from "./backup.js?v=0.2I11l";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I11l";
-import { printSelectedOnly } from "./print.js?v=0.2I11l";
-import { kindChip } from "./kinds.js?v=0.2I11l";
-import { renderRecBanner } from "./recurring.js?v=0.2I11l";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I11l";
-import { askClosedConfirm } from "./monthend.js?v=0.2I11l";
-import { isClosed } from "./state.js?v=0.2I11l";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I11m";
+import { downloadFullBackup } from "./backup.js?v=0.2I11m";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I11m";
+import { printSelectedOnly } from "./print.js?v=0.2I11m";
+import { kindChip } from "./kinds.js?v=0.2I11m";
+import { renderRecBanner } from "./recurring.js?v=0.2I11m";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I11m";
+import { askClosedConfirm } from "./monthend.js?v=0.2I11m";
+import { isClosed } from "./state.js?v=0.2I11m";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I11l";
-import { candidates, relevantNos } from "./settle.js?v=0.2I11l";
-import { createCombo } from "./combo.js?v=0.2I11l";
+  from "./util.js?v=0.2I11m";
+import { candidates, relevantNos } from "./settle.js?v=0.2I11m";
+import { createCombo } from "./combo.js?v=0.2I11m";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I11l";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I11m";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
