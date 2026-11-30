@@ -1,11 +1,11 @@
 // 売上帳簿（手順I11j）：売上の記帳（売掛金・前受金・小口現金の自動振り分け）／売掛金の入金／前受金の精算／取引先ごとの設定
-import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I11o";
-import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I11o";
+import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I11p";
+import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I11p";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { partyBalancesAuto } from "./settle.js?v=0.2I11o";
-import { shiftBusiness } from "./holidays.js?v=0.2I11o";
-import { askClosedConfirm } from "./monthend.js?v=0.2I11o";
-import { previewTableHtml } from "./entry.js?v=0.2I11o";
+import { partyBalancesAuto, partyBalances } from "./settle.js?v=0.2I11p";
+import { shiftBusiness } from "./holidays.js?v=0.2I11p";
+import { askClosedConfirm } from "./monthend.js?v=0.2I11p";
+import { previewTableHtml } from "./entry.js?v=0.2I11p";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 const fmtMD = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8, 10), 10)}`;
@@ -94,7 +94,16 @@ export function payDateOf(item, close) {
 }
 const upTo = (list, date) => list.filter((v) => !v.deleted && v.date <= date);
 // 取引先ごとの残高（基準月の扱いは settle.js の partyBalancesAuto と同じ）
+// 基準月の中の日付（例：基準月が11月度で、11/29の締め時点）を聞かれたら、基準月末の内訳から、その日より後の仕訳の分を引き戻して答える
 export function balancesByParty(list, no, date) {
+  const bm = state.baseMonth, ops = (state.openings || []).filter((o) => o.key === "p" + no && o.partyId);
+  if (bm && ops.length && monthIdx(monthOf(date)) <= monthIdx(bm)) {
+    const by = {};
+    ops.forEach((o) => { by[o.partyId] = (by[o.partyId] || 0) + (o.amount || 0); });
+    const after = partyBalances(list.filter((v) => !v.deleted && v.date > date && monthIdx(v.month) <= monthIdx(bm)), no, { baseMonth: null, openings: [] });
+    Object.keys(after).forEach((k) => { if (k) by[k] = (by[k] || 0) - after[k]; });
+    return by;
+  }
   return partyBalancesAuto(upTo(list, date), no);
 }
 export function balanceOf(list, no, partyId, date) {
