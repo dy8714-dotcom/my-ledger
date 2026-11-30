@@ -1,21 +1,21 @@
 // マイ帳簿サイト（ログインと、メニューの切り替え）
 import { GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I11m";
-import { $, esc, showError } from "./util.js?v=0.2I11m";
-import { renderSettings } from "./settings.js?v=0.2I11m";
-import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I11m";
-import { renderSales } from "./salesbook.js?v=0.2I11m";
-import { renderTrial } from "./trial.js?v=0.2I11m";
-import { renderLedger } from "./ledger.js?v=0.2I11m";
-import { renderBS, renderPL } from "./statements.js?v=0.2I11m";
-import { renderCF } from "./cashflow.js?v=0.2I11m";
-import { renderAnnual } from "./annual.js?v=0.2I11m";
-import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I11m";
-import { renderMonthEnd } from "./monthend.js?v=0.2I11m";
-import { renderSalary } from "./salary.js?v=0.2I11m";
-import { renderBackupBanner } from "./backup.js?v=0.2I11m";
-import "./print.js?v=0.2I11m";
+import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I11n";
+import { $, esc, showError } from "./util.js?v=0.2I11n";
+import { renderSettings } from "./settings.js?v=0.2I11n";
+import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I11n";
+import { renderSales } from "./salesbook.js?v=0.2I11n";
+import { renderTrial } from "./trial.js?v=0.2I11n";
+import { renderLedger } from "./ledger.js?v=0.2I11n";
+import { renderBS, renderPL } from "./statements.js?v=0.2I11n";
+import { renderCF } from "./cashflow.js?v=0.2I11n";
+import { renderAnnual } from "./annual.js?v=0.2I11n";
+import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I11n";
+import { renderMonthEnd } from "./monthend.js?v=0.2I11n";
+import { renderSalary } from "./salary.js?v=0.2I11n";
+import { renderBackupBanner } from "./backup.js?v=0.2I11n";
+import "./print.js?v=0.2I11n";
 
 $("btn-login").addEventListener("click", async () => {
   showError("");
@@ -26,6 +26,13 @@ $("btn-login").addEventListener("click", async () => {
   }
 });
 $("btn-logout").addEventListener("click", () => signOut(auth));
+// スマホで PC の画面（横幅1100px）に切り替える。端末に覚えさせて、読み込み直す
+const viewIsPc = () => { try { return localStorage.getItem("ledger.viewMode") === "pc"; } catch (e) { return false; } };
+$("btn-view").textContent = viewIsPc() ? "スマホ表示に戻す" : "PC表示にする";
+$("btn-view").addEventListener("click", () => {
+  try { localStorage.setItem("ledger.viewMode", viewIsPc() ? "phone" : "pc"); } catch (e) { /* 保存できなければ切り替わらない */ }
+  location.reload();
+});
 
 onAuthStateChanged(auth, async (user) => {
   state.user = user;

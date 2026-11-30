@@ -457,3 +457,18 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 .pcard { border: 1px solid #cdd8ee; background: #fff; border-radius: 8px; padding: 10px 12px; margin-bottom: 10px; }
 .pcard.hi { border-color: #e0a800; background: #fff9e6; }
 @media (max-width: 760px) { .sgrid { grid-template-columns: 1fr 1fr; } }
+
+/* スマホの表示（I11n）：メニューを折り返し、入力欄が重ならないようにする */
+@media (max-width: 760px) {
+  header { padding: 8px 10px; }
+  .header-right { gap: 8px; flex-wrap: wrap; font-size: 12px; }
+  nav { flex-wrap: wrap; padding: 0 4px; gap: 0; }
+  nav button { padding: 9px 9px; font-size: 14px; }
+  main { margin: 10px auto; padding: 0 8px; }
+  .vgrid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .vgrid .c1 { grid-column: span 2; }
+  .vgrid .c2 { grid-column: span 3; }
+  .vgrid .c3, .vgrid .c5, .vgrid .c7 { grid-column: span 6; }
+  .vgrid > .c2:first-child { grid-column: span 4; }
+  .subtabs { flex-wrap: wrap; }
+}

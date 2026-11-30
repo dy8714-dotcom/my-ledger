@@ -2,9 +2,10 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" id="vp" content="width=device-width, initial-scale=1">
+<script>try { if (localStorage.getItem("ledger.viewMode") === "pc") document.getElementById("vp").setAttribute("content", "width=1100"); } catch (e) {}</script>
 <title>マイ帳簿サイト</title>
-<link rel="stylesheet" href="style.css?v=0.2I11m">
+<link rel="stylesheet" href="style.css?v=0.2I11n">
 </head>
 <body>
 <header>
@@ -12,7 +13,8 @@
   <div class="header-right">
     <span id="hdr-check" class="hdrcheck"></span>
     <span id="user-email" class="user"></span>
-    <span id="version" class="version">v0.2（手順I11m：月末の残高合わせ）</span>
+    <span id="version" class="version">v0.2（手順I11n：スマホ表示の改善）</span>
+    <button id="btn-view" type="button" class="header-btn" title="スマホの表示を切り替えます">PC表示にする</button>
     <button id="btn-logout" type="button" class="header-btn" hidden>ログアウト</button>
   </div>
 </header>
@@ -45,6 +47,6 @@
 
 <div id="modal" hidden></div>
 
-<script type="module" src="app.js?v=0.2I11m"></script>
+<script type="module" src="app.js?v=0.2I11n"></script>
 </body>
 </html>
