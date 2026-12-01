@@ -1,21 +1,21 @@
 // マイ帳簿サイト（ログインと、メニューの切り替え）
 import { GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I11p";
-import { $, esc, showError } from "./util.js?v=0.2I11p";
-import { renderSettings } from "./settings.js?v=0.2I11p";
-import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I11p";
-import { renderSales } from "./salesbook.js?v=0.2I11p";
-import { renderTrial } from "./trial.js?v=0.2I11p";
-import { renderLedger } from "./ledger.js?v=0.2I11p";
-import { renderBS, renderPL } from "./statements.js?v=0.2I11p";
-import { renderCF } from "./cashflow.js?v=0.2I11p";
-import { renderAnnual } from "./annual.js?v=0.2I11p";
-import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I11p";
-import { renderMonthEnd } from "./monthend.js?v=0.2I11p";
-import { renderSalary } from "./salary.js?v=0.2I11p";
-import { renderBackupBanner } from "./backup.js?v=0.2I11p";
-import "./print.js?v=0.2I11p";
+import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I12a";
+import { $, esc, showError } from "./util.js?v=0.2I12a";
+import { renderSettings } from "./settings.js?v=0.2I12a";
+import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I12a";
+import { renderSales } from "./salesbook.js?v=0.2I12a";
+import { renderTrial } from "./trial.js?v=0.2I12a";
+import { renderLedger } from "./ledger.js?v=0.2I12a";
+import { renderBS, renderPL } from "./statements.js?v=0.2I12a";
+import { renderCF } from "./cashflow.js?v=0.2I12a";
+import { renderAnnual } from "./annual.js?v=0.2I12a";
+import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I12a";
+import { renderMonthEnd } from "./monthend.js?v=0.2I12a";
+import { renderSalary } from "./salary.js?v=0.2I12a";
+import { renderBackupBanner } from "./backup.js?v=0.2I12a";
+import "./print.js?v=0.2I12a";
 
 $("btn-login").addEventListener("click", async () => {
   showError("");

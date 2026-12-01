@@ -1,20 +1,21 @@
 // 設定画面（科目・分野の台帳）
-import { state, col, loadAll, loadParties } from "./state.js?v=0.2I11p";
-import { $, esc, norm, hk, showError } from "./util.js?v=0.2I11p";
+import { state, col, loadAll, loadParties } from "./state.js?v=0.2I12a";
+import { $, esc, norm, hk, showError } from "./util.js?v=0.2I12a";
 import { doc, setDoc, writeBatch, serverTimestamp, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { SEED_ACCOUNTS, SEED_FIELDS, CATEGORIES, CATEGORY_COLORS, KIND_LABELS, sideOf }
-  from "./seed.js?v=0.2I11p";
-import { db } from "./state.js?v=0.2I11p";
-import { renderImport } from "./importer.js?v=0.2I11p";
-import { renderDeleted } from "./deleted.js?v=0.2I11p";
-import { renderAssets } from "./assets.js?v=0.2I11p";
-import { renderBackup } from "./backup.js?v=0.2I11p";
-import { renderBizMove } from "./bizmove.js?v=0.2I11p";
-import { renderBnpl } from "./bnpl.js?v=0.2I11p";
-import { renderKinds } from "./kinds.js?v=0.2I11p";
-import { renderRecurring } from "./recurring.js?v=0.2I11p";
-import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I11p";
+  from "./seed.js?v=0.2I12a";
+import { db } from "./state.js?v=0.2I12a";
+import { renderImport } from "./importer.js?v=0.2I12a";
+import { renderDeleted } from "./deleted.js?v=0.2I12a";
+import { renderAssets } from "./assets.js?v=0.2I12a";
+import { renderBackup } from "./backup.js?v=0.2I12a";
+import { renderBizMove } from "./bizmove.js?v=0.2I12a";
+import { renderBnpl } from "./bnpl.js?v=0.2I12a";
+import { renderTickets } from "./tickets.js?v=0.2I12a";
+import { renderKinds } from "./kinds.js?v=0.2I12a";
+import { renderRecurring } from "./recurring.js?v=0.2I12a";
+import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I12a";
 
 // ---------- 設定画面 ----------
 export function renderSettings() {
@@ -27,6 +28,7 @@ export function renderSettings() {
       <button type="button" data-sub="assets" class="${state.sub === "assets" ? "active" : ""}">月割り償却</button>
       <button type="button" data-sub="bizmove" class="${state.sub === "bizmove" ? "active" : ""}">事業/生活の付け替え</button>
       <button type="button" data-sub="bnpl" class="${state.sub === "bnpl" ? "active" : ""}">後払い</button>
+      <button type="button" data-sub="tickets" class="${state.sub === "tickets" ? "active" : ""}">商品券</button>
       <button type="button" data-sub="kinds" class="${state.sub === "kinds" ? "active" : ""}">仕訳の種別</button>
       <button type="button" data-sub="backup" class="${state.sub === "backup" ? "active" : ""}">バックアップ</button>
       <button type="button" data-sub="import" class="${state.sub === "import" ? "active" : ""}">取り込み</button>
@@ -46,6 +48,7 @@ export function renderSettings() {
   else if (state.sub === "assets") renderAssets();
   else if (state.sub === "bizmove") renderBizMove();
   else if (state.sub === "bnpl") renderBnpl();
+  else if (state.sub === "tickets") renderTickets();
   else if (state.sub === "kinds") renderKinds();
   else if (state.sub === "backup") renderBackup();
   else if (state.sub === "import") renderImport();

@@ -1,9 +1,10 @@
 // 貸借内訳（9章・I8a）：科目の残高と、内訳（取引先ごと・固定資産ごと）の合計を照合する
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I11p";
-import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I11p";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I12a";
+import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I12a";
 import { setDoc, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { bsAt } from "./statements.js?v=0.2I11p";
-import { openReassign } from "./settle.js?v=0.2I11p";
+import { bsAt } from "./statements.js?v=0.2I12a";
+import { openReassign } from "./settle.js?v=0.2I12a";
+import { prefillRows, ticketById } from "./tickets.js?v=0.2I12a";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const labelOf = (idx) => `${2000 + Math.floor(idx / 12)}年${(idx % 12) + 1}月`;
@@ -233,7 +234,7 @@ function openOpening(g, redraw) {
   const mine = (state.openings || []).filter((o) => o.key === g.key);
   const parties = [...(state.parties || [])].sort((p, r) => String(p.kana || p.name).localeCompare(String(r.kana || r.name), "ja"));
   const opt = (sel) => `<option value="">（選ぶ）</option>` + parties.map((p) => `<option value="${esc(p.id)}"${p.id === sel ? " selected" : ""}>${esc(p.name)}</option>`).join("");
-  const rowHtml = (o) => `<tr>
+  const rowHtml = (o) => `<tr data-tid="${esc(o.ticketId || "")}">
       <td>${g.fixed ? `<input type="text" class="op-label" value="${esc(o.label || "")}" placeholder="品名など">` : `<select class="op-party">${opt(o.partyId)}</select>`}</td>
       <td><input type="text" inputmode="numeric" class="op-amt" value="${o.amount ? esc(String(o.amount)) : ""}" placeholder="金額"></td>
       <td><button type="button" class="sub op-del" aria-label="この行を消す">×</button></td></tr>`;
@@ -279,12 +280,19 @@ export function openSnapshotFor(no, month, bal, redraw) {
 }
 
 // ---------- 月末の内訳（商品券・ポイント・その他銀行・金融資産）：その月の内訳を手で入れる ----------
-function openSnapshot(g, redraw) {
+async function openSnapshot(g, redraw) {
   if (!g) return;
   const mkey = g.mkey;
   const d = SNAP_DEFS.find((x) => x.key === g.key) || {};
   const all = state.snapshots || [];
-  const mine = all.filter((o) => o.key === g.key && o.month === mkey).map((o) => normSnap(o, d));
+  let mine = all.filter((o) => o.key === g.key && o.month === mkey).map((o) => normSnap(o, d));
+  // 商品券：その月にまだ手で保存していなければ、基準の内訳＋券つき仕訳の増減を最初から入れる
+  let pre = null;
+  if (g.key === "s21") {
+    let vs = []; try { vs = await loadAllVouchers(); } catch (err) { console.error("[商品券の内訳]", err); }
+    pre = prefillRows(vs, mkey, all);
+    if (!mine.length && pre.rows.length) mine = pre.rows.map((r) => normSnap({ ...r }, d));
+  }
   const prevMonths = [...new Set(all.filter((o) => o.key === g.key && idxOf(o.month) < idxOf(mkey)).map((o) => o.month))].sort((a, b) => idxOf(b) - idxOf(a));
   const prev = prevMonths.length ? all.filter((o) => o.key === g.key && o.month === prevMonths[0]).map((o) => normSnap(o, d)) : [];
   const U = g.unit;
@@ -302,12 +310,15 @@ function openSnapshot(g, redraw) {
     <p class="note">科目の残高：<strong>${yen(g.bal)}</strong>　／　入力した合計：<strong id="sn-sum">0</strong>　／　残り：<strong id="sn-rest">0</strong>${U ? `　／　${esc(U)}数の合計：<strong id="sn-qsum">0</strong>` : ""}</p>
     <table class="tbl mtbl">${cg}<thead><tr><th>${esc(g.labelName)}</th>${U ? `<th class="r">1${esc(U)}の金額</th><th class="r">${esc(U)}数</th><th class="r">小計</th>` : `<th class="r">金額（円）</th>`}<th></th></tr></thead><tbody id="sn-rows">${(mine.length ? mine : [{}]).map(rowHtml).join("")}</tbody></table>
     <p><button type="button" class="sub" id="sn-add">＋ 行を追加</button>${prev.length ? ` <button type="button" class="sub" id="sn-copy">${esc(prevMonths[0])}月度末の内容をコピー</button>` : ""}</p>
+    ${pre && pre.basis ? `<p class="note">${esc(pre.basis)}月度末の内訳に、その後の券つきの記帳の増減を足した内容が、最初から入っています（手で直して保存すると、この月が新しい基準になります）。</p>` : ""}
+    ${pre && pre.unspec.length ? `<div class="note" style="border:1px solid #e5c07b;background:#fff8e6;padding:6px 8px;border-radius:6px"><strong>券の指定なし（${pre.unspec.length}件）</strong>：商品券の記帳で、券を指定していないものです。枚数には入っていません。<ul style="margin:4px 0 0 18px">${pre.unspec.slice(0, 12).map((u) => `<li>${esc(u.v.month)}-${u.v.seq} ${esc(u.v.date)}　${u.l.side === "debit" ? "増" : "減"} ¥${yen(u.l.amount)}　${esc(u.l.memo || "")}</li>`).join("")}</ul>記帳の修正画面で、券と枚数を指定してください。</div>` : ""}
     <p class="note" id="sn-msg"></p>
     <div class="actions"><button type="button" class="sub" id="sn-cancel">閉じる</button><button type="button" class="primary" id="sn-save">保存</button></div></div>`);
   const body = $("sn-rows");
   const num = (t) => parseInt(String(t || "").replace(/[,，\s]/g, "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)), 10) || 0;
   const read = () => [...body.querySelectorAll("tr")].map((tr) => {
     const o = { key: g.key, month: mkey, label: tr.querySelector(".sn-label").value.trim() };
+    if (tr.dataset.tid) { const tt = ticketById(tr.dataset.tid); if (tt && tt.name === o.label) o.ticketId = tr.dataset.tid; }
     if (U) { o.price = num(tr.querySelector(".sn-price").value); o.qty = num(tr.querySelector(".sn-qty").value); o.amount = o.price * o.qty; }
     else { o.qty = 0; o.amount = num(tr.querySelector(".sn-amt").value); }
     return o;

@@ -44,6 +44,8 @@ export const state = {
   closings: [],
   recurring: [],
   bnpl: [],
+  tickets: [],
+  allocRules: [],
   lg: null,
   savedSearches: null,
   lastBackupAt: null,
@@ -113,6 +115,20 @@ export async function loadSnapshots() {
   return state.snapshots;
 }
 
+// 商品券の台帳。meta/tickets に {items:[{id,name,faceValue,partyIds,active}]}
+export async function loadTickets() {
+  const snap = await getDoc(doc(col("meta"), "tickets"));
+  state.tickets = snap.exists() ? snap.data().items || [] : [];
+  return state.tickets;
+}
+// 按分のルール。meta/allocRules に {items:[{id,accId,partyId,keyword,ratio,from,to,note,overrides}], partyDefaults:{partyId:"biz"|"life"}}
+export async function loadAllocRules() {
+  const snap = await getDoc(doc(col("meta"), "allocRules"));
+  state.allocRules = snap.exists() ? snap.data().items || [] : [];
+  state.allocAccs = snap.exists() ? snap.data().accIds || null : null;
+  return state.allocRules;
+}
+
 export async function loadAssets() {
   state.assets = toList(await getDocs(col("assets"))).sort((x, y) => (x.acquiredDate || "") < (y.acquiredDate || "") ? -1 : 1);
   return state.assets;
@@ -146,6 +162,8 @@ export async function loadAll() {
   try { await loadRecurring(); } catch (err) { console.error("[定期支払] 読み込み失敗", err); state.recurring = []; }
   try { await loadOpenings(); } catch (err) { console.error("[期首の内訳] 読み込み失敗", err); state.openings = []; }
   try { await loadSnapshots(); } catch (err) { console.error("[月末の内訳] 読み込み失敗", err); state.snapshots = []; }
+  try { await loadTickets(); } catch (err) { console.error("[商品券の台帳] 読み込み失敗", err); state.tickets = []; }
+  try { await loadAllocRules(); } catch (err) { console.error("[按分のルール] 読み込み失敗", err); state.allocRules = []; }
   try { await loadBnpl(); } catch (err) { console.error("[後払い] 読み込み失敗", err); state.bnpl = []; }
   try { await loadAssets(); } catch (err) { console.error("[月割り償却] 読み込み失敗", err); state.assets = []; }
 }
