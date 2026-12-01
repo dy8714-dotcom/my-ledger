@@ -1,8 +1,8 @@
 // 仕訳の種別（I11a）：kind と batchId。自動で作る仕訳に付け、まとめて取り消せるようにする
-import { state, col, db, loadAllVouchers, loadVouchers } from "./state.js?v=0.2I12a";
-import { $, esc, yen, showError } from "./util.js?v=0.2I12a";
+import { state, col, db, loadAllVouchers, loadVouchers } from "./state.js?v=0.2I12c";
+import { $, esc, yen, showError } from "./util.js?v=0.2I12c";
 import { doc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { downloadFullBackup } from "./backup.js?v=0.2I12a";
+import { downloadFullBackup } from "./backup.js?v=0.2I12c";
 
 // normal は「kind が無いとき」と同じ。札は normal 以外に出す
 export const KINDS = [
@@ -14,8 +14,13 @@ export const KINDS = [
   ["adjust", "残高合わせ", "月末の残高合わせ"],
   ["bnpl", "後払い", "後払いの引き落とし"],
   ["alloc", "按分", "毎月の按分（生活→事業の振り替え）"],
-  ["closing", "決算", "年次決算の整理"]
+  ["closing", "決算", "年次決算の整理"],
+  ["monthend", "月次決算", "手で記帳した月次決算の仕訳（記帳画面のチェック）"]
 ];
+// 月次決算の仕訳か（記帳一覧の「月次決算」の帯の下に並べる）。月末の日付のものだけ。途中確認の残高合わせは、その日の普通の仕訳
+export const MONTHEND_KINDS = ["depr", "valuation", "adjust", "alloc", "closing", "monthend"];
+export const isLastDayOfMonth = (date) => { const [y, m, d] = date.split("-").map(Number); return d === new Date(y, m, 0).getDate(); };
+export const isMonthEndVoucher = (v) => !!v && MONTHEND_KINDS.includes(v.kind) && !!v.date && isLastDayOfMonth(v.date);
 export const KIND_NAME = Object.fromEntries(KINDS.map(([k, n]) => [k, n]));
 
 export const kindOf = (v) => (v && v.kind) || "normal";

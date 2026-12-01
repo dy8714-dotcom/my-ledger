@@ -472,3 +472,18 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
   .vgrid > .c2:first-child { grid-column: span 4; }
   .subtabs { flex-wrap: wrap; }
 }
+
+.meband{background:#fff4d6;border:1px solid #e5c07b;color:#7a5a00;font-weight:600;text-align:center;padding:4px 0;letter-spacing:.2em}
+@media print{.meband{background:none}}
+
+/* 記帳画面の横の残高表（PCの広い画面だけ。印刷には出さない） */
+#sidebal { position: fixed; top: 92px; width: 216px; max-height: calc(100vh - 110px); overflow-y: auto; background: #fff; border: 1px solid #d9dee8; border-radius: 8px; padding: 6px 8px; font-size: 12px; z-index: 5; }
+#sidebal[data-pos="right"] { left: calc(50% + 648px); }
+#sidebal[data-pos="left"] { left: calc(50% - 864px); }
+#sidebal .sbhead { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
+#sidebal .sbhead button, #sidebal > button { padding: 2px 8px; font-size: 11px; }
+#sidebal .sbg { color: #66728a; font-size: 11px; margin: 6px 0 2px; }
+#sidebal .sbr { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px dashed #e3e7ee; }
+#sidebal .sbr.hit { background: #e6f1fb; }
+@media (max-width: 1735px) { #sidebal { display: none; } }
+@media print { #sidebal { display: none !important; } }

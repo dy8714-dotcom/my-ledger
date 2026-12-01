@@ -1,9 +1,9 @@
 // 元帳・検索（条件で絞り込み、科目を1つ選ぶと残高を積み上げて表示）
-import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I12a";
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I12a";
-import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I12a";
-import { createCombo } from "./combo.js?v=0.2I12a";
-import { openEdit } from "./entry.js?v=0.2I12a";
+import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I12c";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I12c";
+import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I12c";
+import { createCombo } from "./combo.js?v=0.2I12c";
+import { openEdit } from "./entry.js?v=0.2I12c";
 import { doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -137,6 +137,7 @@ export async function renderLedger() {
   const L = state.lg;
   if (L.preset) {
     const p = L.preset; L.preset = null;
+    L.backTo = p.back || null; // 残高合わせから来たときだけ、戻るボタンを出す
     L.cond = { ...defaultCond(), accounts: [p.accountId], side: p.side || "both", period: "custom", fromM: p.fromM, toM: p.toM };
   }
   drawScreen(all);
@@ -144,11 +145,13 @@ export async function renderLedger() {
 
 function drawScreen(all) {
   const L = state.lg;
+  setTimeout(() => { const b = document.getElementById("lg-back"); if (b) b.addEventListener("click", () => { state.me = state.me || {}; state.me.month = L.backTo.month; state.me.sub = "adjust"; L.backTo = null; document.querySelector('#nav [data-tab="monthend"]').click(); }); }, 0);
   const C = () => L.cond;
   const savedOpts = () => `<option value="">保存した検索…</option>` + state.savedSearches.map((s) => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
   $("view").innerHTML = `
     <div class="lgbox panel">
       <div class="lgrow">
+        ${L.backTo ? `<button type="button" class="sub" id="lg-back">← 残高合わせに戻る</button>` : ""}
         <label>期間 <select id="lg-period"><option value="month">今月</option><option value="year">今年</option><option value="all">全期間</option><option value="custom">月度・日付を指定</option></select></label>
         <span id="lg-custom" hidden>
           <input type="month" id="lg-fromM"> 〜 <input type="month" id="lg-toM">

@@ -1,21 +1,22 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I12a";
-import { downloadFullBackup } from "./backup.js?v=0.2I12a";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I12a";
-import { printSelectedOnly } from "./print.js?v=0.2I12a";
-import { kindChip } from "./kinds.js?v=0.2I12a";
-import { renderRecBanner } from "./recurring.js?v=0.2I12a";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I12a";
-import { askClosedConfirm } from "./monthend.js?v=0.2I12a";
-import { isClosed } from "./state.js?v=0.2I12a";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I12c";
+import { downloadFullBackup } from "./backup.js?v=0.2I12c";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I12c";
+import { printSelectedOnly } from "./print.js?v=0.2I12c";
+import { renderSideBal } from "./sidebal.js?v=0.2I12c";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I12c";
+import { renderRecBanner } from "./recurring.js?v=0.2I12c";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I12c";
+import { askClosedConfirm } from "./monthend.js?v=0.2I12c";
+import { isClosed } from "./state.js?v=0.2I12c";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I12a";
-import { candidates, relevantNos } from "./settle.js?v=0.2I12a";
-import { createCombo } from "./combo.js?v=0.2I12a";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I12a";
+  from "./util.js?v=0.2I12c";
+import { candidates, relevantNos } from "./settle.js?v=0.2I12c";
+import { createCombo } from "./combo.js?v=0.2I12c";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I12c";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I12a";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I12c";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -154,6 +155,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     </div>
     <div class="vactions">
       <button type="button" class="primary" data-k="save">${isEdit ? "保存" : "登録"}</button>
+      <label class="remember" data-k="mewrap" title="月末の日付の仕訳に、チェックを入れると、一覧の「月次決算」の帯の下に並びます"><input type="checkbox" data-k="me"> 月次決算の仕訳</label>
       <label class="remember" data-k="rememberwrap" hidden><input type="checkbox" data-k="remember"> <span data-k="rememberlabel"></span></label>
       <button type="button" class="sub" data-k="addline">＋ 行を追加</button>
       ${isEdit ? "" : '<button type="button" class="sub" data-k="preview">プレビュー</button>'}
@@ -167,6 +169,9 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     </div>`;
   const q = (k) => root.querySelector(`[data-k="${k}"]`);
   const dateEl = q("date"), seqEl = q("seq"), taxEl = q("tax"), memoEl = q("memo");
+  const meEl = q("me"), meWrap = q("mewrap");
+  if (voucher && voucher.kind && voucher.kind !== "monthend") meWrap.hidden = true; // 自動で作った仕訳は、種別で決まる
+  else if (voucher && voucher.kind === "monthend") meEl.checked = true;
   const amountEl = q("amount"), markEl = q("mark"), msgEl = q("msg"), saveBtn = q("save");
   const bizEl = q("biz"), bizAmtEl = q("bizamt"), bizAmtWrap = q("bizamtwrap");
   const bizMemoEl = q("bizmemo"), bizMemoWrap = q("bizmemowrap");
@@ -639,7 +644,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     leaveDetail();
     autoMemo = null;
     debit.clear(); credit.clear(); field.clear(); party.clear();
-    tk = { id: "", qty: 0, paid: 0 }; tkAuto = null; ticketbar.hidden = true;
+    tk = { id: "", qty: 0, paid: 0 }; tkAuto = null; ticketbar.hidden = true; if (!meWrap.hidden) meEl.checked = false;
     memoEl.value = ""; amountEl.value = ""; markEl.value = ""; viaEl.value = ""; viaWrap.hidden = true; candbar.hidden = true; candbar.innerHTML = "";
     taxEl.value = "0"; taxTouched = false;
     bizEl.value = "life"; bizAmtEl.value = ""; bizMemoEl.value = ""; bizTouched = false; updateBizUI();
@@ -710,6 +715,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return msg("日付を入れてください。");
     const built = buildLines();
     if (built.error) return msg(built.error);
+    if (meEl.checked && !meWrap.hidden && !isLastDayOfMonth(date)) return msg("「月次決算の仕訳」は、月末の日付のときだけ使えます。日付を月末にするか、チェックを外してください。");
     const lines = built.lines;
     applyBiz(lines);
     const pv = party.getValue();
@@ -774,6 +780,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return msg("日付を入れてください。");
     const built = buildLines();
     if (built.error) return msg(built.error);
+    if (meEl.checked && !meWrap.hidden && !isLastDayOfMonth(date)) return msg("「月次決算の仕訳」は、月末の日付のときだけ使えます。日付を月末にするか、チェックを外してください。");
     const lines = built.lines;
     // 事業/生活：損益の科目の初期値を、その科目の行に付ける。貸借だけの科目は、伝票内の損益の科目に合わせる
     applyBiz(lines);
@@ -858,6 +865,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
         updatedAt: serverTimestamp()
       };
       if (!isEdit && draftRecId) data.recId = draftRecId;
+      if (!meWrap.hidden) { if (meEl.checked) data.kind = "monthend"; else if (isEdit && voucher.kind === "monthend") data.kind = deleteField(); }
       if (!viaWrap.hidden && viaEl.value) data.payVia = viaEl.value; else if (isEdit && voucher.payVia && voucher.kind !== "bnpl") data.payVia = deleteField();
       let id;
       if (isEdit) id = voucher.id;
@@ -1492,7 +1500,7 @@ function voucherRows(vo, alt, check) {
     html += `<tr data-vid="${esc(vo.id)}" class="${cls}${first ? " v1" : ""}${i < n - 1 ? " cont" : ""}">
       ${check ? `<td class="chk">${first ? `<input type="checkbox" aria-label="この仕訳を選ぶ"${sel.has(vo.id) ? " checked" : ""}>` : ""}</td>` : ""}
       <td class="num muted ${multi && first ? "first" : ""}">${first ? esc(vo.month + "-" + vo.seq) : ""}</td>
-      <td>${(() => { const l = debits[i] || credits[i] || {}; return multi || first ? (l.tax ? esc(l.tax) + "%" : "ー") : ""; })()}</td>
+      <td>${(() => { const l = [debits[i], credits[i]].find((x) => x && x.tax) || {}; return multi || first ? (l.tax ? esc(l.tax) + "%" : "ー") : ""; })()}</td>
       <td>${chipOf(debits[i])}</td>
       <td>${chipOf(credits[i])}</td>
       ${first ? `<td class="mg"${n > 1 ? ` rowspan="${n}"` : ""}>${fd ? `<span class="fd"><b>${esc(fd.no)}</b>${esc(hk(fd.name))}</span>` : ""}</td>
@@ -1510,8 +1518,10 @@ function drawList() {
   if (!titleEl) return;
   $("m-title").textContent = `${state.month}月度`;
   const qv = norm($("list-q").value).trim();
-  const list = state.vouchers.filter((vo) => !qv || voucherText(vo).includes(qv));
+  // 同じ日の中で、普通の記帳を先に、月次決算の仕訳をあとに並べる（月次決算のあとで普通の記帳を足しても、帯の上に入る）
+  const list = state.vouchers.filter((vo) => !qv || voucherText(vo).includes(qv)).map((vo, i) => ({ vo, i })).sort((a, b) => (a.vo.date < b.vo.date ? -1 : a.vo.date > b.vo.date ? 1 : (isMonthEndVoucher(a.vo) ? 1 : 0) - (isMonthEndVoucher(b.vo) ? 1 : 0) || a.i - b.i)).map((x) => x.vo);
   curList = list;
+  let bandDone = false;
   for (const id of [...sel]) if (!state.vouchers.some((x) => x.id === id)) sel.delete(id);
   titleEl.textContent = `${state.month}月度の仕訳  ${list.length}件${qv ? `（全${state.vouchers.length}件）` : ""}`;
   let html = "";
@@ -1537,6 +1547,7 @@ function drawList() {
         <span class="note">${day.length}件</span></div></td></tr>`;
       altIdx = 0;
     }
+    if (!bandDone && isMonthEndVoucher(vo)) { bandDone = true; html += `<tr class="mebandrow"><td colspan="10"><div class="meband">── 月次決算 ──</div></td></tr>`; altIdx = 0; }
     html += voucherRows(vo, altIdx % 2 === 1, true);
     altIdx++;
   });
@@ -1548,6 +1559,7 @@ function drawList() {
   renderSalesBanner($("sales-banner")); // 売掛金の入金のお知らせ（売上帳簿の設定があるときだけ）
   let dt = 0, ct = 0;
   state.vouchers.forEach((vo) => vo.lines.forEach((l) => { if (l.side === "debit") dt += l.amount; else ct += l.amount; }));
+  renderSideBal();
   $("totals").innerHTML = `<span class="note">この月度の借方合計 ¥${yen(dt)}／貸方合計 ¥${yen(ct)}</span>
     <span class="${dt === ct ? "ok" : "ng"}">${dt === ct ? "一致 ✓" : "不一致 ⚠"}</span>`;
 }

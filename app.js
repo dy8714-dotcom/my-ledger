@@ -1,21 +1,21 @@
 // マイ帳簿サイト（ログインと、メニューの切り替え）
 import { GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I12a";
-import { $, esc, showError } from "./util.js?v=0.2I12a";
-import { renderSettings } from "./settings.js?v=0.2I12a";
-import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I12a";
-import { renderSales } from "./salesbook.js?v=0.2I12a";
-import { renderTrial } from "./trial.js?v=0.2I12a";
-import { renderLedger } from "./ledger.js?v=0.2I12a";
-import { renderBS, renderPL } from "./statements.js?v=0.2I12a";
-import { renderCF } from "./cashflow.js?v=0.2I12a";
-import { renderAnnual } from "./annual.js?v=0.2I12a";
-import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I12a";
-import { renderMonthEnd } from "./monthend.js?v=0.2I12a";
-import { renderSalary } from "./salary.js?v=0.2I12a";
-import { renderBackupBanner } from "./backup.js?v=0.2I12a";
-import "./print.js?v=0.2I12a";
+import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I12c";
+import { $, esc, showError } from "./util.js?v=0.2I12c";
+import { renderSettings } from "./settings.js?v=0.2I12c";
+import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I12c";
+import { renderSales } from "./salesbook.js?v=0.2I12c";
+import { renderTrial } from "./trial.js?v=0.2I12c";
+import { renderLedger } from "./ledger.js?v=0.2I12c";
+import { renderBS, renderPL } from "./statements.js?v=0.2I12c";
+import { renderCF } from "./cashflow.js?v=0.2I12c";
+import { renderAnnual } from "./annual.js?v=0.2I12c";
+import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I12c";
+import { renderMonthEnd } from "./monthend.js?v=0.2I12c";
+import { renderSalary } from "./salary.js?v=0.2I12c";
+import { renderBackupBanner } from "./backup.js?v=0.2I12c";
+import "./print.js?v=0.2I12c";
 
 $("btn-login").addEventListener("click", async () => {
   showError("");
@@ -59,6 +59,7 @@ $("nav").addEventListener("click", (e) => {
   if (!b) return;
   showError("");
   if (state.tab === "entry") holdEntryForm(); // 記帳の入力途中の内容を、戻ってきたときのために覚える
+  if (b.dataset.tab !== "ledger" && state.lg) state.lg.backTo = null; // 残高合わせへの戻るボタンは、元帳を離れたら消す
   state.tab = b.dataset.tab;
   render();
 });

@@ -1,9 +1,9 @@
 // 月末の残高合わせ（手順I11m）：実際の残高を入れると、差額の仕訳（種別：残高合わせ）を作る
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I12a";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I12a";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I12c";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I12c";
 import { doc, getDoc, setDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I12a";
-import { previewTableHtml } from "./entry.js?v=0.2I12a";
+import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I12c";
+import { previewTableHtml } from "./entry.js?v=0.2I12c";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const DEFAULT_NOS = [1, 2, 21, 24];
@@ -12,7 +12,11 @@ const lastDayOf = (m) => {
   const [y, mm] = m.split(".").map((x) => parseInt(x, 10));
   return `${2000 + y}-${String(mm).padStart(2, "0")}-${String(new Date(2000 + y, mm, 0).getDate()).padStart(2, "0")}`;
 };
-const adjId = (accId, month) => `adj_${accId}_${month.replace(".", "_")}`;
+// 月末の残高合わせは「科目×月」で1件。月の途中の確認は「科目×日付」で1件（その日の普通の仕訳）
+const adjId = (accId, month, date) => (!date || date === lastDayOf(month) ? `adj_${accId}_${month.replace(".", "_")}` : `adj_${accId}_${date.replace(/-/g, "")}`);
+const firstDayOf = (m) => lastDayOf(m).slice(0, 8) + "01";
+// 確認する日付の初期値：今日。ただし、その月度の範囲に収める（12/31より後なら12/31）
+export const clampDate = (today, month) => { const a = firstDayOf(month), b = lastDayOf(month); return today < a ? a : today > b ? b : today; };
 
 let CFG = null; // { nos:[], log:{ "26.11": { accId: 実際の残高 } } }
 export async function loadAdjustCfg(force) {
@@ -93,12 +97,12 @@ export async function postAdjust(rows, month, date) {
   const batch = writeBatch(db);
   const msgs = [], logItems = {};
   for (const r of rows) {
-    const ref = doc(col("vouchers"), adjId(r.acc.id, month));
+    const ref = doc(col("vouchers"), adjId(r.acc.id, month, date));
     const lines = r.lines;
     if (lines) {
       const seq = r.existing ? r.existing.seq : ++seqBase;
       batch.set(ref, {
-        month, seq, date, entryDate: today, late: today > date, fieldId: fd ? fd.id : "", partyId: "", mark: "", kind: "adjust", batchId: `adj-${month}`, accId: r.acc.id,
+        month, seq, date, entryDate: today, late: today > date, fieldId: fd ? fd.id : "", partyId: "", mark: "", kind: "adjust", batchId: date === lastDayOf(month) ? `adj-${month}` : `adj-${date}`, accId: r.acc.id,
         lines, deleted: deleteField(), deletedAt: deleteField(), updatedAt: serverTimestamp(), ...(r.existing ? {} : { createdAt: serverTimestamp() })
       }, { merge: true });
       msgs.push(`${r.acc.no}${hk(r.acc.name)}：差額 ¥${yen(Math.abs(r.diff))}（${month}-${seq}）`);
@@ -109,7 +113,7 @@ export async function postAdjust(rows, month, date) {
     if (r.actual !== null && r.actual !== undefined && !SNAP_KEY[r.acc.no]) logItems[r.acc.id] = r.actual;
   }
   await batch.commit();
-  if (Object.keys(logItems).length) {
+  if (Object.keys(logItems).length && date === lastDayOf(month)) { // 月の途中の確認は、月次締めの「済み」には数えない
     await setDoc(doc(col("meta"), "adjustLog"), { items: { [month]: logItems }, updatedAt: Date.now() }, { merge: true });
     if (CFG) CFG.log[month] = { ...(CFG.log[month] || {}), ...logItems };
   }
@@ -136,7 +140,9 @@ function showPreview(items, date) {
 
 // 画面
 export async function renderAdjust(view) {
-  const me = state.me, month = me.month, end = lastDayOf(month);
+  const me = state.me, month = me.month, monthEnd = lastDayOf(month);
+  if (!me.adjDate || me.adjDate < firstDayOf(month) || me.adjDate > monthEnd) me.adjDate = clampDate(ymd(new Date()), month);
+  const end = me.adjDate, isME = end === monthEnd;
   view.innerHTML = `<p class="note">読み込み中…</p>`;
   let all, cfg;
   try { all = await loadAllVouchers(); cfg = await loadAdjustCfg(); }
@@ -144,10 +150,10 @@ export async function renderAdjust(view) {
   const nosNow = targetNos(all, month, cfg);
   const accs = nosNow.map(accByNo).filter((a) => a && !a.hidden);
   const rows = accs.map((a) => {
-    const exId = adjId(a.id, month), existing = all.find((v) => v.id === exId && !v.deleted) || null;
+    const exId = adjId(a.id, month, end), existing = all.find((v) => v.id === exId && !v.deleted) || null;
     const book = bookBalance(all, a.id, end, exId);
-    const snap = SNAP_KEY[a.no] ? snapTotal(a.no, month) : undefined;
-    const logged = (cfg.log[month] || {})[a.id];
+    const snap = SNAP_KEY[a.no] ? (isME ? snapTotal(a.no, month) : "off") : undefined;
+    const logged = isME ? (cfg.log[month] || {})[a.id] : undefined;
     return { acc: a, exId, existing, book, snap, init: snap !== undefined ? snap : logged };
   });
   const candidates = state.accounts.filter((a) => !a.hidden && ((a.kind === "asset" && a.no >= 0 && a.no <= 19) || a.no === 21 || a.no === 24)).sort((p, q) => p.no - q.no);
@@ -158,27 +164,42 @@ export async function renderAdjust(view) {
       <button type="button" class="navbtn" id="ad-next" aria-label="次の月度">▶</button>
     </div>
     <section class="panel">
-      <h3><span class="bar"></span>実際の残高を入れて、差額を仕訳にする（${esc(end)}）</h3>
+      <h3><span class="bar"></span>実際の残高を入れて、差額を仕訳にする</h3>
+      <div class="lgrow" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:4px 0 8px"><label>確認する日付 <input type="date" id="ad-date" value="${esc(end)}" min="${esc(firstDayOf(month))}" max="${esc(monthEnd)}"></label>
+        ${isME ? `<span class="chip biz">月末：月次決算の仕訳になります</span>` : `<span class="chip">月の途中：${esc(end)}の普通の仕訳になります</span> <button type="button" class="sub" id="ad-toend">月末にする</button>`}</div>
       <div class="askbox"><p><strong>まず記帳漏れを探してください。</strong>差額の出た科目は、「元帳」で今月の仕訳を見て、漏れがないか確かめてから登録します。</p></div>
       <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>科目</th><th class="amt">帳簿の残高</th><th class="amt">実際の残高</th><th class="amt">差額</th><th>仕訳案</th></tr></thead><tbody>
       ${rows.map((r, i) => `<tr data-i="${i}"><td>${esc(r.acc.no)} ${esc(hk(r.acc.name))} <button type="button" class="sub" data-led="${esc(r.acc.id)}">元帳</button></td>
         <td class="amt">${yen(r.book)}</td>
-        <td class="amt">${r.snap !== undefined ? (r.snap === null ? `<span class="note">内訳が未入力</span>` : `内訳 ${yen(r.snap)}`) + ` <button type="button" class="sub" data-snap="${r.acc.no}">月末の内訳</button>` : `<input type="text" inputmode="numeric" class="amt" style="width:110px;text-align:right" data-act="${i}" value="${r.init !== undefined ? r.init : ""}" aria-label="実際の残高">`}</td>
+        <td class="amt">${r.snap === "off" ? `<span class="note">月末だけ（月末の内訳と比べます）</span>` : r.snap !== undefined ? (r.snap === null ? `<span class="note">内訳が未入力</span>` : `内訳 ${yen(r.snap)}`) + ` <button type="button" class="sub" data-snap="${r.acc.no}">月末の内訳</button>` : `<input type="text" inputmode="numeric" class="amt" style="width:110px;text-align:right" data-act="${i}" value="${r.init !== undefined ? r.init : ""}" aria-label="実際の残高"> <button type="button" class="sub" data-same="${i}" title="実際の残高が、帳簿の残高と同じとき">一致</button>`}</td>
         <td class="amt" data-diff="${i}"></td><td class="note" data-plan="${i}"></td></tr>`).join("")}
       </tbody></table></div>
       <p class="note" id="ad-msg"></p>
       <div class="actions" style="justify-content:flex-start"><button type="button" class="sub" id="ad-pv">プレビュー</button><button type="button" class="primary" id="ad-save">登録</button>
         <label class="note"><input type="checkbox" id="ad-pvreq" ${previewOn() ? "checked" : ""}> 登録の前に、必ずプレビューを見る</label></div>
-      <p class="note">差額の仕訳は、分野「68」・種別「残高合わせ」で、${esc(end)}の日付に入ります。現金・預金・電子マネーは、実際が多ければ貸方「49 雑収入」、少なければ借方「75 雑費」。商品券・ポイントは、貸借内訳の月末の内訳の合計との差で、増えたら「84 商品評価益」、減ったら「85 商品評価損」です。</p>
+      <p class="note">差額の仕訳は、分野「68」・種別「残高合わせ」で、${esc(end)}の日付に入ります。${isME ? "月末の日付なので、記帳一覧の「月次決算」の帯の下に並びます。" : "月末より前の日付なので、その日の普通の仕訳として入ります（月次決算には数えません）。"}現金・預金・電子マネーは、実際が多ければ貸方「49 雑収入」、少なければ借方「75 雑費」。商品券・ポイントは、貸借内訳の月末の内訳の合計との差で、増えたら「84 商品評価益」、減ったら「85 商品評価損」です。</p>
       <details open style="margin-top:8px"><summary class="note">対象の科目を選ぶ（残高のある現金・預金・電子マネーは、初めから入ります。月次締めのチェック対象にもなります）</summary>
+        <div style="padding:6px 0 0"><button type="button" class="sub" id="ad-allsel">${candidates.every((a) => nosNow.includes(a.no)) ? "すべて外す" : "すべて選ぶ"}</button></div>
         <div id="ad-cfg" style="display:flex;flex-wrap:wrap;gap:6px 14px;padding:8px 0">${candidates.map((a) => `<label><input type="checkbox" data-no="${a.no}" ${nosNow.includes(a.no) ? "checked" : ""}> ${esc(a.no)} ${esc(hk(a.name))}</label>`).join("")}</div></details>
     </section>`;
-  $("ad-prev").addEventListener("click", () => { me.month = shiftMonth(month, -1); me.date = ""; renderAdjust(view); });
-  $("ad-next").addEventListener("click", () => { me.month = shiftMonth(month, 1); me.date = ""; renderAdjust(view); });
+  $("ad-prev").addEventListener("click", () => { me.month = shiftMonth(month, -1); me.date = ""; me.adjDate = ""; renderAdjust(view); });
+  $("ad-next").addEventListener("click", () => { me.month = shiftMonth(month, 1); me.date = ""; me.adjDate = ""; renderAdjust(view); });
+  $("ad-date").addEventListener("change", (e) => { me.adjDate = e.target.value || ""; renderAdjust(view); });
+  if ($("ad-toend")) $("ad-toend").addEventListener("click", () => { me.adjDate = monthEnd; renderAdjust(view); });
+  $("ad-allsel").addEventListener("click", async () => {
+    const all0 = candidates.every((a) => nosNow.includes(a.no)), nos = all0 ? [] : candidates.map((a) => a.no);
+    try { await setDoc(doc(col("meta"), "adjustSettings"), { nos, updatedAt: Date.now() }, { merge: true }); CFG = null; renderAdjust(view); }
+    catch (err) { showError("保存に失敗しました：" + (err.code || err.message)); }
+  });
+  view.querySelectorAll("button[data-same]").forEach((b) => b.addEventListener("click", () => {
+    const i = Number(b.dataset.same), el = view.querySelector(`input[data-act="${i}"]`);
+    if (!el) return;
+    el.value = String(rows[i].book); el.dispatchEvent(new Event("input", { bubbles: true }));
+  }));
   $("ad-pvreq").addEventListener("change", (e) => { try { localStorage.setItem("ledger.previewFirst", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できなくても動く */ } });
   view.querySelectorAll("button[data-led]").forEach((b) => b.addEventListener("click", () => {
     state.lg = state.lg || { cond: null, mode: "none" };
-    state.lg.preset = { accountId: b.dataset.led, side: "both", fromM: month, toM: month };
+    state.lg.preset = { accountId: b.dataset.led, side: "both", fromM: month, toM: month, back: { month } };
     state.tab = "ledger";
     document.querySelector('#nav [data-tab="ledger"]').click();
   }));
@@ -194,7 +215,8 @@ export async function renderAdjust(view) {
   // 差額と仕訳案
   const calc = () => rows.map((r, i) => {
     let actual = null;
-    if (r.snap !== undefined) actual = r.snap;
+    if (r.snap === "off") actual = null;
+    else if (r.snap !== undefined) actual = r.snap;
     else { const el = view.querySelector(`input[data-act="${i}"]`); const t = el ? el.value.trim() : ""; actual = t === "" ? null : parseAmount(t); if (t !== "" && (actual === null || isNaN(actual))) actual = null; }
     const lines = actual === null ? null : planAdjust(r.acc, r.book, actual);
     const diff = actual === null ? null : actual - r.book;
@@ -202,7 +224,7 @@ export async function renderAdjust(view) {
   });
   const show = () => calc().forEach((r, i) => {
     const d = view.querySelector(`[data-diff="${i}"]`), p = view.querySelector(`[data-plan="${i}"]`);
-    if (r.actual === null) { d.textContent = ""; p.textContent = r.snap === null ? "貸借内訳で月末の内訳を入れてください" : ""; return; }
+    if (r.actual === null) { d.textContent = ""; p.textContent = r.snap === "off" ? "" : r.snap === null ? "貸借内訳で月末の内訳を入れてください" : ""; return; }
     d.innerHTML = r.diff === 0 ? `<span class="ok">0 ✓</span>` : `<span class="ng">${r.diff > 0 ? "+" : "−"}${yen(Math.abs(r.diff))}</span>`;
     p.textContent = r.lines ? r.lines.map((l) => `${l.side === "debit" ? "借方" : "貸方"} ${(state.accountsById[l.accId] || {}).no} ${hk((state.accountsById[l.accId] || {}).name || "")}`).join(" ／ ") + ` ¥${yen(Math.abs(r.diff))}` : (r.existing ? "差額なし（前回の残高合わせを取り消し）" : "仕訳なし");
   });
