@@ -18,6 +18,7 @@ export const DEFAULT_MAP = {
 };
 
 // 2025年分の決算書（令和7年分）の期末の数字 → 2026年の期首
+export const DEFAULT_BANKS = [11]; // マイ帳簿の「(普)名古屋」。旧シートでも事業の資産として持っていた
 export const DEFAULT_OPEN = { 売掛金: 10262, その他の預金: 19538, 未払費用: 8256, 元入金: 21544 };
 
 export const TREAT = { expense: "取得年に全額経費", depreciate: "税法で償却（定額法）", lump3: "3年均等（一括償却資産）", exclude: "対象外" };
@@ -134,6 +135,9 @@ export function buildEntries(year, vouchers, accountsById, partiesById, assets, 
         lines.push({ side: l.side, name: r.row, amount: l.amount, memo: l.memo || "", src: `${v.id}#${i}`, accNo: a.no, how: r.how });
       } else if (a.no === 20) {
         lines.push({ side: l.side, name: "売掛金", amount: l.amount, memo: l.memo || "" });
+      } else if ((cfg.bizBankNos || DEFAULT_BANKS).includes(a.no)) {
+        // 事業の預金（名古屋）。入出金はすべて本帳簿に入れる（相手が生活側なら事業主貸・事業主借で受ける）
+        lines.push({ side: l.side, name: "その他の預金", amount: l.amount, memo: l.memo || "" });
       } else if (a.no === 41 && l.biz === "biz") {
         lines.push({ side: l.side, name: "未払費用", amount: l.amount, memo: l.memo || "" });
       }
@@ -183,8 +187,8 @@ export function computeYear(year, ctx, memo = {}) {
   const { cfg, vouchers, accountsById, partiesById, assets } = ctx;
   const entries = buildEntries(year, vouchers, accountsById, partiesById, assets, cfg);
   const open = openingFor(year, ctx, memo);
-  // 期首の「その他の預金」は、1月1日に事業主貸へ振り替えて事業から外す（残す場合は設定で keepDeposit）
-  if ((open.その他の預金 || 0) > 0 && !cfg.keepDeposit) {
+  // 既定では、期首の預金は事業の資産として持ち続ける。事業から外す場合だけ、設定 xferDeposit で1月1日に事業主貸へ振り替える
+  if ((open.その他の預金 || 0) > 0 && cfg.xferDeposit) {
     const x = open.その他の預金;
     entries.unshift({ date: `${year}-01-01`, vid: `open-xfer-${year}`, seq: -1, party: "", kind: "transfer", title: "期首の預金を事業から外す（事業主貸へ振替）",
       lines: [{ side: "debit", name: "事業主貸", amount: x, memo: "その他の預金" }, { side: "credit", name: "その他の預金", amount: x, memo: "その他の預金" }] });
@@ -241,3 +245,53 @@ export function plOf(res, cfg) {
   }));
   return { sales, misc, income, fixed, custom, zappi, expTotal, net, deduction, taxable: net - deduction, monthly };
 }
+
+// ---- 決算書の入力用（4ページ分の数字） ----
+export const RATES = { 2: 0.5, 3: 0.334, 4: 0.25, 5: 0.2, 6: 0.167, 7: 0.143, 8: 0.125, 9: 0.112, 10: 0.1 }; // 定額法の償却率
+const CIRC = { 租税公課: 8, 荷造運賃: 9, 水道光熱費: 10, 旅費交通費: 11, 通信費: 12, 広告宣伝費: 13, 接待交際費: 14, 損害保険料: 15, 修繕費: 16, 消耗品費: 17, 減価償却費: 18, 福利厚生費: 19, 給料賃金: 20, 外注工賃: 21, 利子割引料: 22, 地代家賃: 23, 貸倒金: 24 };
+
+// 3ページ目：売上（収入）金額の明細（売上先ごと。上位4件＋それ以外）
+export function salesDetail(res) {
+  const m = {}; let other = 0;
+  res.entries.forEach((e) => e.lines.forEach((l) => {
+    if (!REV_ROWS.includes(l.name)) return;
+    const v = l.side === "credit" ? l.amount : -l.amount;
+    if (l.name === "売上" && e.party) m[e.party] = (m[e.party] || 0) + v; else other += v;
+  }));
+  const list = Object.entries(m).sort((a, b) => b[1] - a[1]);
+  const top = list.slice(0, 4);
+  const rest = list.slice(4).reduce((t, x) => t + x[1], 0);
+  return { top, other: other + rest, total: list.reduce((t, x) => t + x[1], 0) + other };
+}
+
+// 3ページ目：減価償却費の計算（税法で償却する資産）
+export function deprTable(year, assets, accountsById) {
+  const rows = [];
+  (assets || []).forEach((a) => {
+    if (!isBizAsset(a, accountsById) || !a.acquiredDate) return;
+    const treat = treatOf(a);
+    if (treat !== "depreciate") return;
+    const y0 = +a.acquiredDate.slice(0, 4), m0 = +a.acquiredDate.slice(5, 7);
+    if (y0 > year || y0 < FIRST_YEAR) return;
+    const life = Math.max(1, Math.round(a.usefulLife || 5));
+    let cum = 0;
+    for (let y = y0; y <= year; y++) cum += deprOfYear(a, treat, y);
+    const dep = deprOfYear(a, treat, year);
+    rows.push({ name: a.name, ym: `${y0}年${m0}月`, cost: Math.round(a.amount), base: Math.round(a.amount), method: "定額法", life, rate: RATES[life] || Math.round(1000 / life) / 1000,
+      months: y0 === year ? 13 - m0 : 12, dep, ratio: 100, expense: dep, remain: Math.round(a.amount) - cum });
+  });
+  return rows;
+}
+
+// 4ページ目：貸借対照表（期首・期末）
+export function bsOf(res, cfg) {
+  const get = (n) => res.rows.find((r) => r.name === n) || { open: 0, bal: 0 };
+  const A = ["現金", "その他の預金", "売掛金", "工具器具備品", "車両運搬具", "ソフトウェア", "一括償却資産"].map((n) => ({ name: n, open: n === "現金" ? 0 : get(n).open, end: n === "現金" ? 0 : (n === "その他の預金" ? get(n).bal : get(n).bal) }));
+  const kashi = get("事業主貸").bal, kari = get("事業主借").bal;
+  const L = [{ name: "未払費用", open: get("未払費用").open, end: get("未払費用").bal }];
+  const jin = { name: "元入金", open: get("元入金").open, end: get("元入金").open };
+  const aOpen = A.reduce((t, r) => t + r.open, 0), aEnd = A.reduce((t, r) => t + r.end, 0) + kashi;
+  const lOpen = L.reduce((t, r) => t + r.open, 0) + jin.open, lEnd = L.reduce((t, r) => t + r.end, 0) + kari + jin.end + res.net;
+  return { A, kashi, L, kari, jin, net: res.net, aOpen, aEnd, lOpen, lEnd };
+}
+export const circOf = (name) => CIRC[name];

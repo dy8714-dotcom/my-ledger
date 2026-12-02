@@ -495,3 +495,6 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 #view .tbl.hc { min-width: 0; }
 #view .tbl.hc th.r, #view .tbl.hc td.r { text-align: right; }
 #view .tbl.hc th, #view .tbl.hc td { white-space: normal; }
+#view .cp { cursor: copy; border-bottom: 1px dashed #8a97ad; }
+#view .cp:hover { background: #eaf0fb; }
+#view .cp.copied { background: #cdeed6; }

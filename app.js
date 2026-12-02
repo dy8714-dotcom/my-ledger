@@ -1,22 +1,22 @@
 // マイ帳簿サイト（ログインと、メニューの切り替え）
 import { GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I13e";
-import { $, esc, showError } from "./util.js?v=0.2I13e";
-import { renderSettings } from "./settings.js?v=0.2I13e";
-import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I13e";
-import { renderSales } from "./salesbook.js?v=0.2I13e";
-import { renderTrial } from "./trial.js?v=0.2I13e";
-import { renderLedger } from "./ledger.js?v=0.2I13e";
-import { renderBS, renderPL } from "./statements.js?v=0.2I13e";
-import { renderCF } from "./cashflow.js?v=0.2I13e";
-import { renderAnnual } from "./annual.js?v=0.2I13e";
-import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I13e";
-import { renderMonthEnd } from "./monthend.js?v=0.2I13e";
-import { renderSalary } from "./salary.js?v=0.2I13e";
-import { renderHoncho } from "./honcho.js?v=0.2I13e";
-import { renderBackupBanner } from "./backup.js?v=0.2I13e";
-import "./print.js?v=0.2I13e";
+import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I13f";
+import { $, esc, showError } from "./util.js?v=0.2I13f";
+import { renderSettings } from "./settings.js?v=0.2I13f";
+import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I13f";
+import { renderSales } from "./salesbook.js?v=0.2I13f";
+import { renderTrial } from "./trial.js?v=0.2I13f";
+import { renderLedger } from "./ledger.js?v=0.2I13f";
+import { renderBS, renderPL } from "./statements.js?v=0.2I13f";
+import { renderCF } from "./cashflow.js?v=0.2I13f";
+import { renderAnnual } from "./annual.js?v=0.2I13f";
+import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I13f";
+import { renderMonthEnd } from "./monthend.js?v=0.2I13f";
+import { renderSalary } from "./salary.js?v=0.2I13f";
+import { renderHoncho } from "./honcho.js?v=0.2I13f";
+import { renderBackupBanner } from "./backup.js?v=0.2I13f";
+import "./print.js?v=0.2I13f";
 
 $("btn-login").addEventListener("click", async () => {
   showError("");

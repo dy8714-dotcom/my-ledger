@@ -1,11 +1,11 @@
 // 本帳簿（手順J1）：仕訳帳・総勘定元帳・試算表・科目の対応表・償却資産・期首繰越
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I13e";
-import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I13e";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I13f";
+import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I13f";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { EXP_ROWS, DEFAULT_CUSTOM, MAX_CUSTOM, MISC, REV_ROWS, NONE, FIRST_YEAR, DEFAULT_MAP, DEFAULT_OPEN, TREAT, BS_ORDER,
-  customRows, expenseRows, plOf, kindOf, treatOf, defaultTreat, deprOfYear, isBizAsset, rowFor, computeYear, ledgerOf, buildEntries } from "./honchocore.js?v=0.2I13e";
+  customRows, expenseRows, plOf, salesDetail, deprTable, bsOf, circOf, kindOf, treatOf, defaultTreat, deprOfYear, isBizAsset, rowFor, computeYear, ledgerOf, buildEntries } from "./honchocore.js?v=0.2I13f";
 
-const SUBS = [["journal", "仕訳帳"], ["ledger", "総勘定元帳"], ["trial", "試算表"], ["pl", "損益計算書"], ["map", "科目の対応表"], ["assets", "償却資産"], ["open", "期首繰越"]];
+const SUBS = [["journal", "仕訳帳"], ["ledger", "総勘定元帳"], ["trial", "試算表"], ["pl", "損益計算書"], ["forms", "決算書（入力用）"], ["map", "科目の対応表"], ["assets", "償却資産"], ["open", "期首繰越"]];
 
 export async function loadHoncho() {
   const snap = await getDoc(doc(col("meta"), "honcho"));
@@ -47,7 +47,7 @@ export async function renderHoncho() {
   $("hc-year").addEventListener("change", (e) => { h.year = +e.target.value; renderHoncho(); });
   $("hc-subs").addEventListener("click", (e) => { const b = e.target.closest("button[data-sub]"); if (b) { h.sub = b.dataset.sub; renderHoncho(); } });
   const body = $("hc-body");
-  ({ journal: drawJournal, ledger: drawLedger, trial: drawTrial, pl: drawPL, map: drawMap, assets: drawAssets, open: drawOpen })[h.sub](body, res, list);
+  ({ journal: drawJournal, ledger: drawLedger, trial: drawTrial, pl: drawPL, forms: drawForms, map: drawMap, assets: drawAssets, open: drawOpen })[h.sub](body, res, list);
 }
 
 
@@ -120,7 +120,7 @@ function drawJournal(body, res, list) {
     return html;
   }).join("");
   body.innerHTML = `<div class="monthbar"><div class="seg" id="hc-month">${months.map(([k, n]) => `<button type="button" data-m="${k}" class="${h.month === k ? "on" : ""}">${n}</button>`).join("")}</div>
-      ${bulkBar()}
+      ${bulkBar()}<button type="button" class="sub" id="hc-csv-j">CSV</button>
       <span class="note">${es.length}件。「事業主借・事業主貸」は、生活の口座・現金とのやり取りを受ける科目です（自動）。</span></div>
     <section class="panel nopad"><div class="tablewrap"><table class="tbl hc">
       <thead><tr><th style="width:56px">日付</th><th>借方科目</th><th class="r">金額</th><th>貸方科目</th><th class="r">金額</th><th>摘要</th><th style="width:46px" title="目で見て確認した印">確認</th><th style="width:60px" title="外すと、決算書の経費に入れず、事業主貸・事業主借で処理します">経費に入れる</th><th style="width:90px"></th></tr></thead>
@@ -128,6 +128,11 @@ function drawJournal(body, res, list) {
   $("hc-month").addEventListener("click", (e) => { const b = e.target.closest("button[data-m]"); if (b) { h.month = b.dataset.m; drawJournal(body, res, list); } });
   body.querySelectorAll("button[data-chg]").forEach((b) => b.addEventListener("click", () => openChange(b.dataset)));
   wireChecks(body); wireBulk(body, () => drawJournal(body, res, list));
+  $("hc-csv-j").addEventListener("click", () => {
+    const out = [["日付", "借方科目", "借方金額", "貸方科目", "貸方金額", "摘要"]];
+    es.forEach((e) => { const drs = e.lines.filter((l) => l.side === "debit"), crs = e.lines.filter((l) => l.side === "credit"); for (let i = 0; i < Math.max(drs.length, crs.length); i++) out.push([e.date, drs[i] ? drs[i].name : "", drs[i] ? drs[i].amount : "", crs[i] ? crs[i].name : "", crs[i] ? crs[i].amount : "", i === 0 ? [e.title, e.party].filter(Boolean).join(" ") : ""]); });
+    downloadCsv(`仕訳帳_${h.year}.csv`, out);
+  });
   function lname(l) { return `${esc(l.name)}${l.how === "line" ? ` <span class="tag">変更済み</span>` : l.how === "rule" ? ` <span class="tag">取引先ルール</span>` : l.how === "fallback" ? ` <span class="tag warn">未対応の科目</span>` : ""}`; }
 }
 
@@ -258,6 +263,44 @@ function drawTrial(body, res) {
     <p class="note">2025年分の決算書との見比べ：経費の計は ¥489,070、事業所得は ¥339,246 でした。</p>`;
 }
 
+
+// ---------- 決算書（入力用）：4ページ分の数字。クリックでコピー ----------
+const cp = (v) => `<span class="cp" data-cp="${Math.round(v)}" title="クリックで数字をコピー">${yen(Math.round(v))}</span>`;
+function drawForms(body, res) {
+  const cfg = state.honcho, y = state.hc.year, P = plOf(res, cfg), SD = salesDetail(res), DT = deprTable(y, state.assets, state.accountsById), B = bsOf(res, cfg);
+  const T = (head, rows) => `<section class="panel nopad" style="margin-bottom:14px"><div class="panel-head"><h3><span class="bar"></span>${head}</h3></div><div class="tablewrap"><table class="tbl hc"><tbody>${rows}</tbody></table></div></section>`;
+  const R = (label, v, cls) => `<tr class="${cls || ""}"><td>${label}</td><td class="r num" style="width:150px">${typeof v === "number" ? cp(v) : v}</td></tr>`;
+  const fx = P.fixed.map((x) => R(`${circOf(x.name)} ${esc(x.name)}`, x.amt));
+  const cs = [...P.custom.map((x, i) => R(`${25 + i} ${esc(x.name)}（空欄行）`, x.amt)), ...Array.from({ length: MAX_CUSTOM - P.custom.length }, (_, i) => R(`${25 + P.custom.length + i} （空欄）`, "<span class=\"muted\">―</span>"))];
+  const p1 = T(`1ページ目：損益計算書（${y}年1月1日〜12月31日）`, [
+    R("① 売上（収入）金額（雑収入を含む）", P.income, "sub"), R("⑦ 差引金額", P.income), ...fx, ...cs, R("31 雑費", P.zappi), R("32 経費 計", P.expTotal, "sub"),
+    R("33 差引金額（青色申告特別控除前の所得金額）", P.net, "tot"), R("43 青色申告特別控除前の所得金額", P.net), R("44 青色申告特別控除額", P.deduction), R("45 所得金額", P.taxable, "tot")].join(""));
+  const p2 = T("2ページ目：月別売上（収入）金額・青色申告特別控除額の計算", [
+    ...P.monthly.map((v, i) => R(`${i + 1}月　売上（収入）金額`, v)), R("計", P.monthly.reduce((a, b) => a + b, 0), "sub"),
+    R("⑦ 青色申告特別控除前の所得金額", P.net), R("⑧ 65万円と⑥のいずれか少ない方の金額（不動産所得なし）", Math.min(650000, Math.max(0, P.net))), R("⑨ 青色申告特別控除額", P.deduction, "tot")].join(""));
+  const p3a = T("3ページ目：売上（収入）金額の明細", [
+    ...SD.top.map(([n, v]) => R(esc(n), v)), R("上記以外の売上先の計（雑収入を含む）", SD.other), R("計", SD.total, "sub")].join(""));
+  const p3b = DT.length ? `<section class="panel nopad" style="margin-bottom:14px"><div class="panel-head"><h3><span class="bar"></span>3ページ目：減価償却費の計算</h3></div><div class="tablewrap"><table class="tbl hc"><thead><tr><th>名称</th><th>取得年月</th><th class="r">取得価額</th><th class="r">償却の基礎</th><th>方法</th><th class="r">耐用年数</th><th class="r">償却率</th><th class="r">期間(月)</th><th class="r">本年分の償却費</th><th class="r">事業専用割合</th><th class="r">必要経費算入額</th><th class="r">未償却残高</th></tr></thead><tbody>${DT.map((d) => `<tr><td>${esc(d.name)}</td><td>${d.ym}</td><td class="r num">${cp(d.cost)}</td><td class="r num">${cp(d.base)}</td><td>${d.method}</td><td class="r num">${d.life}</td><td class="r num">${d.rate}</td><td class="r num">${d.months}</td><td class="r num">${cp(d.dep)}</td><td class="r num">${d.ratio}%</td><td class="r num">${cp(d.expense)}</td><td class="r num">${cp(d.remain)}</td></tr>`).join("")}</tbody></table></div></section>` : T("3ページ目：減価償却費の計算", `<tr><td class="note">税法で償却する資産はありません。</td></tr>`);
+  const bs = (n, o, e) => `<tr><td>${esc(n)}</td><td class="r num" style="width:130px">${o === null ? "" : cp(o)}</td><td class="r num" style="width:130px">${e === null ? "" : cp(e)}</td></tr>`;
+  const p4 = `<section class="panel nopad" style="margin-bottom:14px"><div class="panel-head"><h3><span class="bar"></span>4ページ目：貸借対照表（${y}年1月1日・12月31日）</h3></div><div class="tablewrap"><table class="tbl hc"><thead><tr><th>資産の部</th><th class="r">期首</th><th class="r">期末</th></tr></thead><tbody>
+    ${B.A.filter((r) => r.open || r.end || ["現金", "その他の預金", "売掛金"].includes(r.name)).map((r) => bs(r.name, r.open, r.end)).join("")}${bs("事業主貸", null, B.kashi)}<tr class="sub"><td>合計</td><td class="r num">${cp(B.aOpen)}</td><td class="r num">${cp(B.aEnd)}</td></tr></tbody>
+    <thead><tr><th>負債・資本の部</th><th class="r">期首</th><th class="r">期末</th></tr></thead><tbody>
+    ${B.L.map((r) => bs(r.name, r.open, r.end)).join("")}${bs("事業主借", null, B.kari)}${bs("元入金", B.jin.open, B.jin.end)}${bs("青色申告特別控除前の所得金額", null, B.net)}<tr class="${B.aOpen === B.lOpen && B.aEnd === B.lEnd ? "sub" : "tot"}"><td>合計${B.aOpen === B.lOpen && B.aEnd === B.lEnd ? "（資産と一致 ✓）" : "（資産と合いません）"}</td><td class="r num">${cp(B.lOpen)}</td><td class="r num">${cp(B.lEnd)}</td></tr></tbody></table></div></section>`;
+  body.innerHTML = `<div class="monthbar"><span class="note">申告書作成コーナーに入力する数字を、決算書の並びで出しています。数字をクリックするとコピーできます。</span><span class="spacer"></span><button type="button" class="sub" id="hc-csv-forms">CSVで保存</button></div>${p1}${p2}${p3a}${p3b}${p4}`;
+  body.querySelectorAll(".cp").forEach((c) => c.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(c.dataset.cp); c.classList.add("copied"); setTimeout(() => c.classList.remove("copied"), 700); } catch (e) { showError("コピーできませんでした。数字を選んでコピーしてください。"); }
+  }));
+  $("hc-csv-forms").addEventListener("click", () => {
+    const rows = [["項目", "金額"], ...P.fixed.map((x) => [x.name, x.amt]), ...P.custom.map((x) => [x.name, x.amt]), ["雑費", P.zappi], ["経費計", P.expTotal], ["売上（収入）金額", P.income], ["青色申告特別控除前の所得金額", P.net], ["青色申告特別控除額", P.deduction], ["所得金額", P.taxable]];
+    downloadCsv(`決算書_${y}.csv`, rows);
+  });
+}
+function downloadCsv(name, rows) {
+  const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  const blob = new Blob(["\ufeff" + rows.map((r) => r.map(q).join(",")).join("\r\n")], { type: "text/csv" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
 // ---------- 科目の対応表 ----------
 function drawMap(body, res, list) {
   const cfg = state.honcho;
@@ -353,7 +396,7 @@ function drawOpen(body, res) {
       <tr class="sub"><td>借方 − 貸方</td><td class="r num">${gap === 0 ? "一致 ✓" : yen(gap)}</td></tr></tbody></table>
       ${y === FIRST_YEAR || manual ? `<div class="actions"><button type="button" class="primary" id="hc-opsave">保存する</button></div>` : `<div class="actions"><button type="button" class="sub" id="hc-opmanual">手で入れ直す</button></div>`}
     </section>
-    <p class="note">「その他の預金」は、1月1日に事業主貸へ振り替えて、事業から外します（仕訳帳に出ます）。決算書では、期首が「その他の預金」、期末が0になります。</p>
+    <p class="note">「その他の預金」は名古屋の口座です。2026年も事業の資産として持ち続け、入出金はすべて本帳簿に入ります（旧シートと同じ扱い）。</p>
     <p class="note">元入金 ＝ 前年の元入金 ＋ 所得 ＋ 事業主借 − 事業主貸 で求めます（2025年：24,934 ＋ 339,246 ＋ 520,929 − 863,565 ＝ 21,544）。</p>`;
   const sv = $("hc-opsave");
   if (sv) sv.addEventListener("click", async () => {
