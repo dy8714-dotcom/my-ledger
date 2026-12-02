@@ -1,12 +1,12 @@
 // 年次決算：年ごとの控え（yearly/{YYYY}）・按分の確認・本帳簿の年の確定（taxYears/{YYYY）・読み込みの絞り込み
-import { state, col, loadEverything, loadYearly, loadAssets } from "./state.js?v=0.2I18";
-import { $, esc, yen, showError } from "./util.js?v=0.2I18";
+import { state, col, loadEverything, loadYearly, loadAssets, loadClosings, isClosed } from "./state.js?v=0.2I19";
+import { $, esc, yen, showError } from "./util.js?v=0.2I19";
 import { doc, setDoc, deleteDoc, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { buildYearly, checkYearly, confirmRecord, diffRecord, yearOf } from "./yearlycore.js?v=0.2I18";
-import { computeYear, openingFor } from "./honchocore.js?v=0.2I18";
-import { loadHoncho } from "./honcho.js?v=0.2I18";
-import { allocStatus } from "./alloc.js?v=0.2I18";
-import { makeCopy } from "./backup.js?v=0.2I18";
+import { buildYearly, checkYearly, confirmRecord, diffRecord, yearOf } from "./yearlycore.js?v=0.2I19";
+import { computeYear, openingFor } from "./honchocore.js?v=0.2I19";
+import { loadHoncho } from "./honcho.js?v=0.2I19";
+import { allocStatus } from "./alloc.js?v=0.2I19";
+import { makeCopy } from "./backup.js?v=0.2I19";
 
 const FIRST = 2026;
 async function loadTaxYears() {
@@ -23,7 +23,7 @@ export async function renderYearly() {
   $("view").innerHTML = `<div class="placeholder">年次決算を読み込んでいます…（全期間の仕訳を読みます）</div>`;
   let list;
   try {
-    await Promise.all([loadYearly(), loadTaxYears(), state.honcho ? null : loadHoncho(), state.assets && state.assets.length ? null : loadAssets()]);
+    await Promise.all([loadYearly(), loadTaxYears(), loadClosings(), state.honcho ? null : loadHoncho(), state.assets && state.assets.length ? null : loadAssets()]);
     list = await loadEverything();
   } catch (err) { showError("年次決算の読み込みに失敗しました：" + (err.code || err.message)); return; }
   if (state.tab !== "yearly") return;
@@ -39,6 +39,10 @@ export async function renderYearly() {
     const st = allocStatus(list, `${String(Y).slice(2)}.${m}`);
     if (!st.ok) todoMonths.push({ m, todo: st.todo });
   }
+  // 最後の締め（控えの作成・年の確定）は、1〜12月の月次決算がすべて「締め済み」のときだけ
+  const mKeys = Array.from({ length: 12 }, (_, i) => `${String(Y).slice(2)}.${i + 1}`);
+  const openMonths = mKeys.filter((m) => !isClosed(m));
+  const allClosed = openMonths.length === 0;
   const gapOk = res.gap === 0 && res.totalDr === res.totalCr;
   const cfg = state.yearlyCfg || {}, baseY = now - 2, baseSnap = (state.yearly || {})[baseY];
   const canNarrow = !!(baseSnap && baseSnap.status === "ok" && checkYearly(baseSnap, baseY, list).state === "fresh");
@@ -50,6 +54,11 @@ export async function renderYearly() {
       <span class="note">${Y}年の仕訳 ${cnt}件</span>
     </div>
     <div class="card" style="margin:10px 0;padding:12px">
+      <h3>月次決算の締め（${Y}年）</h3>
+      <p>${mKeys.map((m, i) => `<span class="${isClosed(m) ? "okbadge" : "warnbadge"}" style="margin-right:4px">${i + 1}月 ${isClosed(m) ? "締め済み" : "未締め"}</span>`).join("")}</p>
+      ${allClosed ? `<p class="note">12か月すべて締め済みです。②の控えの作成と、③の年の確定ができます。</p>` : `<p class="note">未締めの月があるので、②と③の最後の操作はまだできません。途中の確認は、いつでも見られます。</p>`}
+    </div>
+    <div class="card" style="margin:10px 0;padding:12px">
       <h3>① 按分の確認（${Y}年の各月）</h3>
       ${todoMonths.length ? `<div class="warnbadge">未確認・要やり直しの月があります</div><ul>${todoMonths.map((t) => `<li>${t.m}月：${t.todo.map(esc).join(" ／ ")}</li>`).join("")}</ul><div class="note">「月末」→ 按分で作り直してから、ここへ戻ってください。</div>` : `<span class="okbadge">全月、按分は済んでいます ✓</span>`}
     </div>
@@ -57,16 +66,17 @@ export async function renderYearly() {
       <h3>② 年次の控え（年末残高・月別と事業/生活別の合計）</h3>
       <p>${BADGE[chk.state]} ${snap ? `<span class="note">作成：${esc(snap.builtAtText || "")}　仕訳 ${snap.n}件</span>` : ""}</p>
       <p class="note">${Y}年末の全科目の残高と、月別・科目別の借方貸方の合計を、1つの記録にして残します。来年以降、古い年の仕訳を毎回読まなくても済むようにするためのものです。仕訳そのものは変わりません。</p>
-      <button type="button" id="yr-build" class="primary">${snap ? "作り直す（先に自動で控えを作ります）" : "控えを作る"}</button>
+      <button type="button" id="yr-build" class="primary"${allClosed ? "" : " disabled"}>${snap ? "作り直す（先に自動で控えを作ります）" : "控えを作る"}</button>
     </div>
     <div class="card" style="margin:10px 0;padding:12px">
       <h3>③ 本帳簿の年の確定</h3>
       <p>事業所得（暫定） <b>¥${yen(res.net)}</b>　${gapOk ? `<span class="okbadge">貸借一致 ✓</span>` : `<span class="warnbadge">貸借が合っていません</span>`}</p>
       <p class="note">翌年へ繰り越す額：${Object.entries(nextOpen).map(([k, v]) => `${esc(k)} ¥${yen(v)}`).join("　／　") || "なし"}</p>
       ${tx ? `<p><span class="okbadge">確定済み（${esc(tx.confirmedAtText || "")}）</span> 所得 ¥${yen(tx.net)}</p>${diffs.length ? `<div class="warnbadge">確定のあとに数字が動いています</div><ul>${diffs.map((d) => `<li>${esc(d)}</li>`).join("")}</ul>` : `<p class="note">確定時と同じ数字です。</p>`}` : `<p class="note">まだ確定していません。申告書へ入力し終えたら確定します（確定しても仕訳は変わりません。あとで数字が動いたときに気づくための記録です）。</p>`}
-      <button type="button" id="yr-confirm" class="primary">${tx ? "確定し直す" : "この年を確定する"}</button>
+      <button type="button" id="yr-confirm" class="primary"${allClosed ? "" : " disabled"}>${tx ? "確定し直す" : "この年を確定する"}</button>
       ${tx ? `<button type="button" id="yr-unconfirm">確定を解除</button>` : ""}
       ${todoMonths.length || !gapOk ? `<div class="note">※ 按分や貸借に問題があるときは、確定の前に確認します。</div>` : ""}
+      ${allClosed ? "" : `<div class="note">未締めの月：${openMonths.map((m) => m.split(".")[1] + "月").join("、")}</div>`}
     </div>
     <div class="card" style="margin:10px 0;padding:12px">
       <h3>④ 読み込みの絞り込み</h3>

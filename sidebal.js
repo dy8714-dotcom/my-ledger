@@ -1,6 +1,6 @@
 // 記帳画面の横に出す、科目ごとの残高表（手順I12c）。PCの広い画面だけ。残高だけ。左右の移動と、隠す／表示ができる
-import { state, loadAllVouchers } from "./state.js?v=0.2I18";
-import { esc, yen, hk } from "./util.js?v=0.2I18";
+import { state, loadAllVouchers } from "./state.js?v=0.2I19";
+import { esc, yen, hk } from "./util.js?v=0.2I19";
 
 const KEY = "ledger.sideBal";
 export const loadPref = () => { try { return { pos: "right", hidden: false, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch (e) { return { pos: "right", hidden: false }; } };
