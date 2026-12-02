@@ -1,6 +1,6 @@
 // 記帳画面の横に出す、科目ごとの残高表（手順I12c）。PCの広い画面だけ。残高だけ。左右の移動と、隠す／表示ができる
-import { state, loadAllVouchers } from "./state.js?v=0.2I19";
-import { esc, yen, hk } from "./util.js?v=0.2I19";
+import { state, loadAllVouchers } from "./state.js?v=0.2I20";
+import { esc, yen, hk, shiftMonth } from "./util.js?v=0.2I20";
 
 const KEY = "ledger.sideBal";
 export const loadPref = () => { try { return { pos: "right", hidden: false, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch (e) { return { pos: "right", hidden: false }; } };
@@ -8,16 +8,22 @@ const savePref = (p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } 
 const GROUPS = ["現金・預金", "その他流動資産", "金融資産", "固定資産", "流動負債", "固定負債"];
 const lastDay = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return `${2000 + y}-${String(mm).padStart(2, "0")}-${String(new Date(2000 + y, mm, 0).getDate()).padStart(2, "0")}`; };
 
-// 月度末の、資産と負債の残高。[{ cat, rows:[{acc, amt}] }]
-export function sideRows(all, month) {
-  const end = lastDay(month), b = {};
+// 月度末の、資産と負債の残高。[{ cat, rows:[{acc, amt, prev}], total, prevTotal }]（prev＝前月度末の残高）
+function balAt(all, end) {
+  const b = {};
   all.forEach((v) => { if (v.deleted || v.date > end) return; (v.lines || []).forEach((l) => { b[l.accId] = (b[l.accId] || 0) + (l.side === "debit" ? l.amount : -l.amount); }); });
-  return GROUPS.map((cat) => ({
-    cat,
-    rows: state.accounts.filter((a) => a.category === cat && (a.kind === "asset" || a.kind === "liability") && (b[a.id] || 0) !== 0)
-      .map((a) => ({ acc: a, amt: a.kind === "liability" ? -(b[a.id] || 0) : b[a.id] || 0 }))
-  })).filter((g) => g.rows.length);
+  return b;
 }
+export function sideRows(all, month) {
+  const b = balAt(all, lastDay(month)), pb = balAt(all, lastDay(shiftMonth(month, -1)));
+  const nat = (a, x) => (a.kind === "liability" ? -(x || 0) : x || 0);
+  return GROUPS.map((cat) => {
+    const rows = state.accounts.filter((a) => a.category === cat && (a.kind === "asset" || a.kind === "liability") && ((b[a.id] || 0) !== 0 || (pb[a.id] || 0) !== 0))
+      .map((a) => ({ acc: a, amt: nat(a, b[a.id]), prev: nat(a, pb[a.id]) }));
+    return { cat, rows, total: rows.reduce((t, r) => t + r.amt, 0), prevTotal: rows.reduce((t, r) => t + r.prev, 0) };
+  }).filter((g) => g.rows.length);
+}
+export const diffHtml = (d) => (d === 0 ? `<span class="muted">0</span>` : `<span class="${d < 0 ? "neg" : "pos"}">${d > 0 ? "+" : "-"}${yen(Math.abs(d))}</span>`);
 
 export async function renderSideBal() {
   const view = document.getElementById("view");
@@ -34,7 +40,8 @@ export async function renderSideBal() {
     const gs = sideRows(all, month);
     el.innerHTML = `<div class="sbhead"><strong>${esc(month)}月度末の残高</strong>
       <span><button type="button" class="sub" data-sb="move" title="左右を切り替える">${pref.pos === "right" ? "◀ 左へ" : "右へ ▶"}</button> <button type="button" class="sub" data-sb="hide">隠す</button></span></div>
-      ${gs.map((g) => `<div class="sbg">${esc(g.cat)}</div>${g.rows.map((r) => `<div class="sbr" data-acc="${esc(r.acc.id)}"><span>${esc(r.acc.no)} ${esc(hk(r.acc.name))}</span><span class="num">${yen(r.amt)}</span></div>`).join("")}`).join("") || `<p class="note">残高のある科目はありません。</p>`}`;
+      <div class="sbr sbcol"><span>科目</span><span class="num">残高</span><span class="num">増減</span></div>
+      ${gs.map((g) => `<div class="sbr sbg"><span>${esc(g.cat)} 計</span><span class="num">${yen(g.total)}</span><span class="num">${diffHtml(g.total - g.prevTotal)}</span></div>${g.rows.map((r) => `<div class="sbr" data-acc="${esc(r.acc.id)}"><span class="nm">${esc(r.acc.no)} ${esc(hk(r.acc.name))}</span><span class="num">${yen(r.amt)}</span><span class="num">${diffHtml(r.amt - r.prev)}</span></div>`).join("")}`).join("") || `<p class="note">残高のある科目はありません。</p>`}`;
   }
   el.onclick = (e) => {
     const b = e.target.closest("button[data-sb]"); if (!b) return;

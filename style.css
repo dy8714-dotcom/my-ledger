@@ -477,15 +477,20 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 @media print{.meband{background:none}}
 
 /* 記帳画面の横の残高表（PCの広い画面だけ。印刷には出さない） */
-#sidebal { position: fixed; top: 92px; width: 216px; max-height: calc(100vh - 110px); overflow-y: auto; background: #fff; border: 1px solid #d9dee8; border-radius: 8px; padding: 6px 8px; font-size: 12px; z-index: 5; }
+#sidebal { position: fixed; top: 92px; width: 272px; max-height: calc(100vh - 110px); overflow-y: auto; background: #fff; border: 1px solid #d9dee8; border-radius: 8px; padding: 6px 8px; font-size: 12px; z-index: 5; }
 #sidebal[data-pos="right"] { left: calc(50% + 648px); }
-#sidebal[data-pos="left"] { left: calc(50% - 864px); }
+#sidebal[data-pos="left"] { left: calc(50% - 920px); }
 #sidebal .sbhead { display: flex; flex-direction: column; gap: 4px; margin-bottom: 4px; }
 #sidebal .sbhead button, #sidebal > button { padding: 2px 8px; font-size: 11px; }
-#sidebal .sbg { color: #66728a; font-size: 11px; margin: 6px 0 2px; }
-#sidebal .sbr { display: flex; justify-content: space-between; padding: 2px 0; border-bottom: 1px dashed #e3e7ee; }
+#sidebal .sbg { color: #33405a; font-size: 11.5px; font-weight: bold; margin: 6px 0 2px; background: #f1f4f9; border-bottom: 1px solid #d9dee8; }
+#sidebal .sbr { display: grid; grid-template-columns: minmax(0, 1fr) 72px 58px; column-gap: 4px; padding: 2px 0; border-bottom: 1px dashed #e3e7ee; font-size: 11.5px; }
+#sidebal .sbr .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#sidebal .sbr .num { text-align: right; white-space: nowrap; }
+#sidebal .sbcol { color: #66728a; font-size: 11px; }
+#sidebal .neg { color: #c0262d; } #sidebal .pos { color: #1f7a45; }
+#sidebal .muted { color: #9aa3b3; }
 #sidebal .sbr.hit { background: #e6f1fb; }
-@media (max-width: 1735px) { #sidebal { display: none; } }
+@media (max-width: 1850px) { #sidebal { display: none; } }
 @media print { #sidebal { display: none !important; } }
 
 /* 本帳簿 */
@@ -508,3 +513,15 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 .seg { display: inline-flex; border: 1px solid #c9c4b8; border-radius: 8px; overflow: hidden; }
 .seg button { border: none; background: #fff; padding: 5px 12px; font-size: 13px; cursor: pointer; }
 .seg button.on { background: #dbe8fb; color: #14407f; font-weight: bold; }
+
+.tbl tr.touched td { background: #dbeaff !important; }
+.advbox { padding: 8px 12px; border-bottom: 1px solid #e7e3da; background: #faf9f4; }
+.advgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 6px 10px; align-items: start; }
+.adv-c label { display: block; font-size: 11.5px; color: #5f6672; margin-bottom: 1px; }
+.adv-c input[type="text"] { width: 100%; box-sizing: border-box; padding: 3px 7px; font-size: 13px; }
+.adv-c .chips { display: flex; flex-wrap: wrap; gap: 3px; margin-bottom: 2px; }
+.adv-c .chip2 { font-size: 11.5px; padding: 0 5px; }
+.adv-c .combo input { padding: 3px 7px; font-size: 13px; }
+.advmarks { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12.5px; }
+.advmarks label { display: inline-flex; align-items: center; gap: 3px; margin: 0; color: #333; }
+.adv-wide { grid-column: span 2; } .adv-end { grid-column: span 2; align-self: end; text-align: right; }

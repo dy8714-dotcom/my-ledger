@@ -1,22 +1,22 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I19";
-import { downloadFullBackup } from "./backup.js?v=0.2I19";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I19";
-import { printSelectedOnly } from "./print.js?v=0.2I19";
-import { renderSideBal } from "./sidebal.js?v=0.2I19";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I19";
-import { renderRecBanner } from "./recurring.js?v=0.2I19";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I19";
-import { askClosedConfirm } from "./monthend.js?v=0.2I19";
-import { isClosed } from "./state.js?v=0.2I19";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I20";
+import { downloadFullBackup } from "./backup.js?v=0.2I20";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I20";
+import { printSelectedOnly } from "./print.js?v=0.2I20";
+import { renderSideBal } from "./sidebal.js?v=0.2I20";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I20";
+import { renderRecBanner } from "./recurring.js?v=0.2I20";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I20";
+import { askClosedConfirm } from "./monthend.js?v=0.2I20";
+import { isClosed } from "./state.js?v=0.2I20";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I19";
-import { candidates, relevantNos } from "./settle.js?v=0.2I19";
-import { createCombo } from "./combo.js?v=0.2I19";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I19";
+  from "./util.js?v=0.2I20";
+import { candidates, relevantNos } from "./settle.js?v=0.2I20";
+import { createCombo } from "./combo.js?v=0.2I20";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I20";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I19";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I20";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -901,6 +901,8 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       }
       state.lastDate = date;
       if (monthOf(date) !== state.month && !isEdit) state.month = monthOf(date); // 別の月度に記帳したら、その月度を表示する
+      state.touched = { id, isEdit }; // 直前に記帳・修正した仕訳（一覧で色を付ける）
+      if (state.tab === "entry") pendingScroll = isEdit ? "top" : "bottom"; // 修正は一覧の一番上へ、新規は一番下へ
       await loadVouchers();
       if (isEdit) { if (onSaved) onSaved(); }
       else {
@@ -1126,7 +1128,9 @@ export function renderEntry() {
         <h3><span class="bar"></span><span id="list-title"></span></h3>
         <label class="note" for="list-q">絞り込み</label>
         <input type="search" id="list-q" placeholder="取引先・摘要・金額・科目">
+        <button type="button" class="sub" id="adv-toggle"></button>
       </div>
+      <div id="adv-box" class="advbox" hidden></div>
       <div class="listnav" id="nav-top">${listNavHtml()}</div>
       <div class="tablewrap listwrap${stickyOn() ? " fix" : ""}" id="listwrap">
         <table class="tbl">
@@ -1145,6 +1149,7 @@ export function renderEntry() {
   $("m-jump").addEventListener("change", (e) => { if (e.target.value) gotoMonth(e.target.value); });
   $("m-print").addEventListener("click", () => window.print());
   $("list-q").addEventListener("input", drawList);
+  setupAdv();
   document.querySelectorAll(".listnav").forEach((nav) => {
     nav.addEventListener("click", (e) => { const b = e.target.closest("button[data-nav]"); if (b) navGo(b.dataset.nav); });
     nav.addEventListener("change", (e) => {
@@ -1196,6 +1201,7 @@ async function gotoMonth(m) {
 }
 async function changeMonth(delta, to) {
   sel.clear(); lastSelId = null; // 月をまたいだ選択はしない
+  state.touched = null; pendingScroll = null; // 別の月度へ移ったら、直前の印は外す
   state.month = to || shiftMonth(state.month, delta);
   state.lastDate = null;
   try {
@@ -1303,6 +1309,7 @@ function jumpToDate(date) {
 function scrollScroll(tr) { const env = scrollEnv(); env.top = Math.max(0, env.posOf(tr)); }
 
 // ---------- 選んだ仕訳の一括操作（手順I1b） ----------
+let pendingScroll = null;   // 記帳・修正のあと、一覧を動かす向き（"top"＝修正した仕訳を一番上へ／"bottom"＝新規は一番下へ）
 const sel = new Set();      // 選んだ仕訳のid（表示中の月度だけ）
 let lastSelId = null;       // Shift+クリックの範囲選択の起点
 let curList = [];           // いま表示している（絞り込み後の）仕訳
@@ -1477,6 +1484,82 @@ function fmtMD(dateStr) {
   return `${parseInt(dateStr.slice(5, 7), 10)}/${parseInt(dateStr.slice(8, 10), 10)}`;
 }
 
+// ---------- こだわり検索（表示中の月度の中だけ） ----------
+const advNew = () => ({ debit: [], credit: [], fields: [], parties: [], memo: "", min: "", max: "", biz: "all", marks: [] });
+let adv = advNew(), advOpen = false;
+const advCount = () => (adv.debit.length ? 1 : 0) + (adv.credit.length ? 1 : 0) + (adv.fields.length ? 1 : 0) + (adv.parties.length ? 1 : 0) + (adv.memo.trim() ? 1 : 0) + (adv.min !== "" ? 1 : 0) + (adv.max !== "" ? 1 : 0) + (adv.biz !== "all" ? 1 : 0) + (adv.marks.length ? 1 : 0);
+const isPL = (l) => { const a = state.accountsById[l.accId]; return !!a && (a.kind === "expense" || a.kind === "revenue"); };
+export function advMatchOf(c, vo, accountsById) {
+  const lines = vo.lines || [];
+  if (c.debit.length && !lines.some((l) => l.side === "debit" && c.debit.includes(l.accId))) return false;
+  if (c.credit.length && !lines.some((l) => l.side === "credit" && c.credit.includes(l.accId))) return false;
+  if (c.fields.length && !c.fields.includes(vo.fieldId)) return false;
+  if (c.parties.length && !c.parties.includes(vo.partyId)) return false;
+  const m = norm(c.memo || "").trim();
+  if (m && !norm(lines.map((l) => l.memo || "").join(" ")).includes(m)) return false;
+  const total = lines.filter((l) => l.side === "debit").reduce((t, l) => t + l.amount, 0);
+  const mn = c.min === "" ? null : parseAmount(c.min), mx = c.max === "" ? null : parseAmount(c.max);
+  if (mn != null && !isNaN(mn) && total < mn) return false;
+  if (mx != null && !isNaN(mx) && total > mx) return false;
+  const pl = lines.filter((l) => { const a = accountsById[l.accId]; return a && (a.kind === "expense" || a.kind === "revenue"); });
+  if (c.biz === "biz" && !pl.some((l) => l.biz === "biz")) return false;
+  if (c.biz === "life" && !pl.some((l) => l.biz !== "biz")) return false;
+  if (c.biz === "alloc" && vo.kind !== "alloc") return false;
+  if (c.marks.length && !c.marks.includes(vo.mark || "")) return false;
+  return true;
+}
+const advMatch = (vo) => advCount() === 0 || advMatchOf(adv, vo, state.accountsById);
+
+function setupAdv() {
+  const box = $("adv-box"), tg = $("adv-toggle");
+  if (!box || !tg) return;
+  box.hidden = !advOpen;
+  tg.addEventListener("click", () => { advOpen = !advOpen; box.hidden = !advOpen; drawList(); });
+  const accOk = (a) => !(a.name.startsWith("（") || a.name === "ー") && !a.hidden;
+  const multi = (key, label, getItems, labelOf) => `<div class="adv-c"><label>${label}</label><div class="multi" data-key="${key}"></div></div>`;
+  box.innerHTML = `<div class="advgrid">
+      ${multi("debit", "借方の科目")}${multi("credit", "貸方の科目")}${multi("fields", "分野")}${multi("parties", "取引先")}
+      <div class="adv-c"><label>摘要に含む文字</label><input type="text" id="adv-memo" autocomplete="off"></div>
+      <div class="adv-c"><label>金額（以上）</label><input type="text" id="adv-min" inputmode="numeric"></div>
+      <div class="adv-c"><label>金額（以下）</label><input type="text" id="adv-max" inputmode="numeric"></div>
+      <div class="adv-c"><label>印</label><div class="advmarks">${["☆", "★", "◇", "◆"].map((m) => `<label><input type="checkbox" data-mark="${m}">${m}</label>`).join("")}</div></div>
+      <div class="adv-c adv-wide"><label>事業／生活</label><div class="advmarks">${[["all", "すべて"], ["biz", "事業"], ["life", "生活"], ["alloc", "按分仕訳だけ"]].map(([v, n]) => `<label><input type="radio" name="adv-biz" value="${v}">${n}</label>`).join("")}</div></div>
+      <div class="adv-c adv-end"><span class="note" id="adv-count"></span> <button type="button" class="sub" id="adv-clear">条件をクリア</button></div>
+    </div>`;
+  const defs = {
+    debit: [() => state.accounts.filter(accOk).map((a) => ({ id: a.id, no: a.no, name: a.name, kana: a.kana || "", count: 0, html: accChip(a) })), (id) => { const a = state.accountsById[id]; return a ? `${a.no} ${a.name}` : ""; }],
+    fields: [() => state.fields.map((f) => ({ id: f.id, no: f.no, name: f.name, kana: "", count: 0, html: `<span class="fd"><b>${esc(f.no)}</b>${esc(hk(f.name))}</span>` })), (id) => { const f = state.fieldsById[id]; return f ? `${f.no} ${hk(f.name)}` : ""; }],
+    parties: [() => state.parties.map((p) => ({ id: p.id, no: null, name: p.name, kana: p.kana || "", count: p.count || 0, spot: !!p.spot, html: `<span class="pn">${esc(hk(p.name))}</span>` })), (id) => { const p = state.partiesById[id]; return p ? hk(p.name) : ""; }]
+  };
+  defs.credit = defs.debit;
+  const draws = [];
+  box.querySelectorAll(".multi").forEach((host) => {
+    const key = host.dataset.key, [getItems, labelOf] = defs[key];
+    host.innerHTML = `<div class="chips"></div><div class="cmb"></div>`;
+    const chips = host.querySelector(".chips");
+    const draw = () => { chips.innerHTML = adv[key].map((id) => `<span class="chip2">${esc(labelOf(id))}<button type="button" data-rm="${esc(id)}" aria-label="外す">×</button></span>`).join(""); };
+    chips.addEventListener("click", (e) => { const b = e.target.closest("[data-rm]"); if (!b) return; adv[key] = adv[key].filter((x) => x !== b.dataset.rm); draw(); drawList(); });
+    const cb = createCombo(host.querySelector(".cmb"), { getItems, labelOf, onChange(v) { if (v.id && !adv[key].includes(v.id)) { adv[key].push(v.id); draw(); drawList(); } cb.clear(); }, onEnter() {} });
+    draws.push(draw);
+  });
+  const sync = () => {
+    $("adv-memo").value = adv.memo; $("adv-min").value = adv.min; $("adv-max").value = adv.max;
+    box.querySelectorAll("[data-mark]").forEach((c) => { c.checked = adv.marks.includes(c.dataset.mark); });
+    box.querySelectorAll('input[name="adv-biz"]').forEach((r) => { r.checked = r.value === adv.biz; });
+    draws.forEach((d) => d());
+  };
+  const upd = () => { const n = advCount(); $("adv-count").textContent = n ? `条件はすべて満たすものが出ます（${n}件指定中）` : ""; drawList(); };
+  $("adv-memo").addEventListener("input", (e) => { adv.memo = e.target.value; upd(); });
+  $("adv-min").addEventListener("input", (e) => { adv.min = e.target.value.trim(); upd(); });
+  $("adv-max").addEventListener("input", (e) => { adv.max = e.target.value.trim(); upd(); });
+  box.addEventListener("change", (e) => {
+    if (e.target.matches("[data-mark]")) { adv.marks = [...box.querySelectorAll("[data-mark]:checked")].map((c) => c.dataset.mark); upd(); }
+    if (e.target.matches('input[name="adv-biz"]')) { adv.biz = e.target.value; upd(); }
+  });
+  $("adv-clear").addEventListener("click", () => { adv = advNew(); sync(); upd(); });
+  sync(); $("adv-count").textContent = advCount() ? `条件はすべて満たすものが出ます（${advCount()}件指定中）` : "";
+}
+
 function voucherText(vo) {
   const parts = [];
   vo.lines.forEach((l) => {
@@ -1508,7 +1591,7 @@ function voucherRows(vo, alt, check) {
   const total = debits.reduce((s, l) => s + l.amount, 0);
   const firstLine = vo.lines[0] || {};
   const isRev = credits.some((l) => (state.accountsById[l.accId] || {}).kind === "revenue");
-  const cls = (multi ? "cmp " : "") + (alt ? "alt " : "") + (check && sel.has(vo.id) ? "sel" : "");
+  const cls = (multi ? "cmp " : "") + (alt ? "alt " : "") + (check && sel.has(vo.id) ? "sel " : "") + (check && state.touched && state.touched.id === vo.id ? "touched" : "");
   const chipOf = (l) => {
     const a = l && state.accountsById[l.accId];
     return a ? accChip(a) + (multi ? ` <span class="num muted">${yen(l.amount)}</span>` : "") : "";
@@ -1539,11 +1622,12 @@ function drawList() {
   $("m-title").textContent = `${state.month}月度`;
   const qv = norm($("list-q").value).trim();
   // 同じ日の中で、普通の記帳を先に、月次決算の仕訳をあとに並べる（月次決算のあとで普通の記帳を足しても、帯の上に入る）
-  const list = state.vouchers.filter((vo) => !qv || voucherText(vo).includes(qv)).map((vo, i) => ({ vo, i })).sort((a, b) => (a.vo.date < b.vo.date ? -1 : a.vo.date > b.vo.date ? 1 : (isMonthEndVoucher(a.vo) ? 1 : 0) - (isMonthEndVoucher(b.vo) ? 1 : 0) || a.i - b.i)).map((x) => x.vo);
+  const list = state.vouchers.filter((vo) => (!qv || voucherText(vo).includes(qv)) && advMatch(vo)).map((vo, i) => ({ vo, i })).sort((a, b) => (a.vo.date < b.vo.date ? -1 : a.vo.date > b.vo.date ? 1 : (isMonthEndVoucher(a.vo) ? 1 : 0) - (isMonthEndVoucher(b.vo) ? 1 : 0) || a.i - b.i)).map((x) => x.vo);
   curList = list;
   let bandDone = false;
   for (const id of [...sel]) if (!state.vouchers.some((x) => x.id === id)) sel.delete(id);
-  titleEl.textContent = `${state.month}月度の仕訳  ${list.length}件${qv ? `（全${state.vouchers.length}件）` : ""}`;
+  titleEl.textContent = `${state.month}月度の仕訳  ${list.length}件${qv || advCount() ? `（全${state.vouchers.length}件）` : ""}`;
+  { const tg = $("adv-toggle"); if (tg) { const n = advCount(); tg.textContent = `こだわり検索${n ? `（${n}件指定中）` : ""} ${advOpen ? "▲" : "▼"}`; } }
   let html = "";
   let curDate = "";
   let altIdx = 0;
@@ -1573,6 +1657,15 @@ function drawList() {
   });
   if (!list.length) html = `<tr><td colspan="10" class="empty">この月度の仕訳はまだありません。</td></tr>`;
   $("vbody").innerHTML = html;
+  if (pendingScroll) {
+    const k = pendingScroll; pendingScroll = null;
+    requestAnimationFrame(() => {
+      const t = state.touched, tr = t && document.querySelector(`#vbody tr.v1[data-vid="${t.id}"]`);
+      if (!tr) return;
+      const env = scrollEnv();
+      if (k === "bottom") env.top = env.max; else env.top = Math.max(0, env.posOf(tr));
+    });
+  }
   drawJumpOptions(list);
   drawSelBar();
   renderRecBanner($("rec-banner"), (d) => { if (entryApi) entryApi.fill(d); });

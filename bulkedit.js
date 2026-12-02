@@ -1,9 +1,9 @@
 // 元帳・検索の結果から、選んだ仕訳を「まとめて編集」する
-import { state, col, db, loadVouchers, isClosed } from "./state.js?v=0.2I19";
-import { $, esc, hk, yen, accChip, openModal, closeModal, showError } from "./util.js?v=0.2I19";
-import { createCombo } from "./combo.js?v=0.2I19";
-import { downloadFullBackup } from "./backup.js?v=0.2I19";
-import { applyEdits } from "./bulkcore.js?v=0.2I19";
+import { state, col, db, loadVouchers, isClosed } from "./state.js?v=0.2I20";
+import { $, esc, hk, yen, accChip, openModal, closeModal, showError } from "./util.js?v=0.2I20";
+import { createCombo } from "./combo.js?v=0.2I20";
+import { downloadFullBackup } from "./backup.js?v=0.2I20";
+import { applyEdits } from "./bulkcore.js?v=0.2I20";
 import { doc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
