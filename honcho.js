@@ -1,11 +1,11 @@
 // 本帳簿（手順J1）：仕訳帳・総勘定元帳・試算表・科目の対応表・償却資産・期首繰越
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I13c";
-import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I13c";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I13d";
+import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I13d";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { EXP_ROWS, DEFAULT_CUSTOM, MAX_CUSTOM, MISC, REV_ROWS, NONE, FIRST_YEAR, DEFAULT_MAP, DEFAULT_OPEN, TREAT, BS_ORDER,
-  customRows, expenseRows, kindOf, treatOf, defaultTreat, deprOfYear, isBizAsset, rowFor, computeYear, ledgerOf, buildEntries } from "./honchocore.js?v=0.2I13c";
+  customRows, expenseRows, plOf, kindOf, treatOf, defaultTreat, deprOfYear, isBizAsset, rowFor, computeYear, ledgerOf, buildEntries } from "./honchocore.js?v=0.2I13d";
 
-const SUBS = [["journal", "仕訳帳"], ["ledger", "総勘定元帳"], ["trial", "試算表"], ["map", "科目の対応表"], ["assets", "償却資産"], ["open", "期首繰越"]];
+const SUBS = [["journal", "仕訳帳"], ["ledger", "総勘定元帳"], ["trial", "試算表"], ["pl", "損益計算書"], ["map", "科目の対応表"], ["assets", "償却資産"], ["open", "期首繰越"]];
 
 export async function loadHoncho() {
   const snap = await getDoc(doc(col("meta"), "honcho"));
@@ -47,7 +47,7 @@ export async function renderHoncho() {
   $("hc-year").addEventListener("change", (e) => { h.year = +e.target.value; renderHoncho(); });
   $("hc-subs").addEventListener("click", (e) => { const b = e.target.closest("button[data-sub]"); if (b) { h.sub = b.dataset.sub; renderHoncho(); } });
   const body = $("hc-body");
-  ({ journal: drawJournal, ledger: drawLedger, trial: drawTrial, map: drawMap, assets: drawAssets, open: drawOpen })[h.sub](body, res, list);
+  ({ journal: drawJournal, ledger: drawLedger, trial: drawTrial, pl: drawPL, map: drawMap, assets: drawAssets, open: drawOpen })[h.sub](body, res, list);
 }
 
 
@@ -79,11 +79,29 @@ function excludedPanel(res) {
     <div class="tablewrap"><table class="tbl hc"><tbody>${ex.map((e) => `<tr><td style="width:56px">${esc(e.date.slice(5).replace("-", "/"))}</td><td>${esc(e.name)}</td><td class="r num">${yen(e.amount)}</td><td class="note">${esc([e.party, e.memo].filter(Boolean).join(" ／ "))}</td><td style="width:90px"><button type="button" class="sub" data-back="${esc(e.src)}">戻す</button></td></tr>`).join("")}</tbody></table></div></section>`;
 }
 
+
+const bulkBar = () => `<button type="button" class="sub" id="hc-chkall">表示中をすべて確認済みにする</button><button type="button" class="sub" id="hc-chknone">確認を外す</button>
+  <label class="note"><input type="checkbox" id="hc-unchk"${state.hc.unchk ? " checked" : ""}> 未確認だけ表示</label>`;
+function wireBulk(root, redraw) {
+  const cfg = state.honcho;
+  const set = async (on) => {
+    cfg.checked = { ...(cfg.checked || {}) };
+    root.querySelectorAll("input[data-chk]").forEach((c) => { if (on) cfg.checked[c.dataset.chk] = true; else delete cfg.checked[c.dataset.chk]; });
+    try { await saveHoncho(); } catch (err) { showError("保存できませんでした：" + (err.code || err.message)); return; }
+    redraw();
+  };
+  const a = root.querySelector("#hc-chkall"), b = root.querySelector("#hc-chknone"), u = root.querySelector("#hc-unchk");
+  if (a) a.addEventListener("click", () => set(true));
+  if (b) b.addEventListener("click", () => set(false));
+  if (u) u.addEventListener("change", () => { state.hc.unchk = u.checked; redraw(); });
+}
+
 // ---------- 仕訳帳 ----------
 function drawJournal(body, res, list) {
   const h = state.hc, cfg = state.honcho;
   const months = [["all", "1年分"], ...Array.from({ length: 12 }, (_, i) => [String(i + 1), `${i + 1}月`])];
-  const es = res.entries.filter((e) => h.month === "all" || +e.date.slice(5, 7) === +h.month);
+  const es = res.entries.filter((e) => (h.month === "all" || +e.date.slice(5, 7) === +h.month)
+    && (!h.unchk || e.lines.some((l) => l.src && !(cfg.checked || {})[l.src])));
   const rows = es.map((e) => {
     const drs = e.lines.filter((l) => l.side === "debit"), crs = e.lines.filter((l) => l.side === "credit");
     const n = Math.max(drs.length, crs.length);
@@ -102,13 +120,14 @@ function drawJournal(body, res, list) {
     return html;
   }).join("");
   body.innerHTML = `<div class="monthbar"><div class="seg" id="hc-month">${months.map(([k, n]) => `<button type="button" data-m="${k}" class="${h.month === k ? "on" : ""}">${n}</button>`).join("")}</div>
+      ${bulkBar()}
       <span class="note">${es.length}件。「事業主借・事業主貸」は、生活の口座・現金とのやり取りを受ける科目です（自動）。</span></div>
     <section class="panel nopad"><div class="tablewrap"><table class="tbl hc">
       <thead><tr><th style="width:56px">日付</th><th>借方科目</th><th class="r">金額</th><th>貸方科目</th><th class="r">金額</th><th>摘要</th><th style="width:46px" title="目で見て確認した印">確認</th><th style="width:60px" title="外すと、決算書の経費に入れず、事業主貸・事業主借で処理します">経費に入れる</th><th style="width:90px"></th></tr></thead>
       <tbody>${rows || `<tr><td colspan="9" class="empty">この期間の仕訳はありません。</td></tr>`}</tbody></table></div></section>${excludedPanel(res)}`;
   $("hc-month").addEventListener("click", (e) => { const b = e.target.closest("button[data-m]"); if (b) { h.month = b.dataset.m; drawJournal(body, res, list); } });
   body.querySelectorAll("button[data-chg]").forEach((b) => b.addEventListener("click", () => openChange(b.dataset)));
-  wireChecks(body);
+  wireChecks(body); wireBulk(body, () => drawJournal(body, res, list));
   function lname(l) { return `${esc(l.name)}${l.how === "line" ? ` <span class="tag">変更済み</span>` : l.how === "rule" ? ` <span class="tag">取引先ルール</span>` : l.how === "fallback" ? ` <span class="tag warn">未対応の科目</span>` : ""}`; }
 }
 
@@ -142,19 +161,54 @@ function openChange(d) {
 }
 
 // ---------- 総勘定元帳 ----------
+const ALL_EXP = "__allexp";
+function ledgerTable(name, res, cfg, unchk) {
+  const L = ledgerOf(name, res, cfg);
+  const items = L.items.filter((i) => !unchk || !i.src || !(cfg.checked || {})[i.src]);
+  const closing = L.items.length ? L.items[L.items.length - 1].bal : L.open;
+  return `<section class="panel nopad" style="margin-bottom:12px"><div class="panel-head"><h3><span class="bar"></span>${esc(name)}</h3><span class="note">${L.side === "debit" ? "借方に増える科目" : "貸方に増える科目"}・期末残高 ¥${yen(closing)}</span></div>
+    <div class="tablewrap"><table class="tbl hc"><thead><tr><th style="width:56px">日付</th><th>相手の科目</th><th>摘要</th><th class="r">借方</th><th class="r">貸方</th><th class="r">残高</th><th style="width:46px">確認</th><th style="width:60px">経費に入れる</th></tr></thead><tbody>
+      <tr class="sub"><td></td><td colspan="4">期首</td><td class="r num">${yen(L.open)}</td><td></td><td></td></tr>
+      ${items.map((i) => `<tr><td>${esc(i.date.slice(5).replace("-", "/"))}</td><td>${esc(i.other)}</td><td class="note">${esc([i.party, i.memo].filter(Boolean).join(" ／ "))}</td><td class="r num">${i.side === "debit" ? yen(i.amount) : ""}</td><td class="r num">${i.side === "credit" ? yen(i.amount) : ""}</td><td class="r num">${yen(i.bal)}</td><td style="text-align:center">${i.src ? chkBox(i.src) : ""}</td><td style="text-align:center">${i.src ? `<input type="checkbox" data-inc="${esc(i.src)}" checked>` : ""}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">動きはありません。</td></tr>`}
+      </tbody></table></div></section>`;
+}
 function drawLedger(body, res) {
   const h = state.hc, cfg = state.honcho;
-  const names = [...new Set([...BS_ORDER.filter((n) => res.rows.some((r) => r.name === n)), ...res.rows.filter((r) => r.kind === "revenue").map((r) => r.name), ...res.rows.filter((r) => r.kind === "expense").map((r) => r.name)])];
-  if (!names.includes(h.acc)) h.acc = names[0] || "";
-  const L = h.acc ? ledgerOf(h.acc, res, cfg) : { open: 0, items: [], side: "debit" };
-  body.innerHTML = `<div class="monthbar"><label>科目 <select id="hc-acc">${names.map((n) => `<option${n === h.acc ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
-      <span class="note">${L.side === "debit" ? "借方に増える科目" : "貸方に増える科目"}</span></div>
-    <section class="panel nopad"><div class="tablewrap"><table class="tbl hc"><thead><tr><th style="width:56px">日付</th><th>相手の科目</th><th>摘要</th><th class="r">借方</th><th class="r">貸方</th><th class="r">残高</th><th style="width:46px">確認</th><th style="width:60px">経費に入れる</th></tr></thead><tbody>
-      <tr class="sub"><td></td><td colspan="4">期首</td><td class="r num">${yen(L.open)}</td><td></td><td></td></tr>
-      ${L.items.map((i) => `<tr><td>${esc(i.date.slice(5).replace("-", "/"))}</td><td>${esc(i.other)}</td><td class="note">${esc([i.party, i.memo].filter(Boolean).join(" ／ "))}</td><td class="r num">${i.side === "debit" ? yen(i.amount) : ""}</td><td class="r num">${i.side === "credit" ? yen(i.amount) : ""}</td><td class="r num">${yen(i.bal)}</td><td style="text-align:center">${i.src ? chkBox(i.src) : ""}</td><td style="text-align:center">${i.src ? `<input type="checkbox" data-inc="${esc(i.src)}" checked>` : ""}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">動きはありません。</td></tr>`}
-      </tbody></table></div></section>`;
+  const exps = expenseRows(cfg).filter((n) => res.rows.some((r) => r.name === n && (r.dr || r.cr)));
+  const names = [...new Set([...BS_ORDER.filter((n) => res.rows.some((r) => r.name === n)), ...res.rows.filter((r) => r.kind === "revenue").map((r) => r.name), ...exps])];
+  if (h.acc !== ALL_EXP && !names.includes(h.acc)) h.acc = names[0] || "";
+  const shown = h.acc === ALL_EXP ? exps : h.acc ? [h.acc] : [];
+  body.innerHTML = `<div class="monthbar"><label>科目 <select id="hc-acc"><option value="${ALL_EXP}"${h.acc === ALL_EXP ? " selected" : ""}>（経費をすべて、科目ごとに並べる）</option>${names.map((n) => `<option${n === h.acc ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+      ${bulkBar()}</div>${shown.map((n) => ledgerTable(n, res, cfg, h.unchk)).join("") || `<p class="note">動きのある科目がありません。</p>`}`;
   $("hc-acc").addEventListener("change", (e) => { h.acc = e.target.value; drawLedger(body, res); });
-  wireChecks(body);
+  wireChecks(body); wireBulk(body, () => drawLedger(body, res));
+}
+
+// ---------- 損益計算書（決算書1ページ目の形） ----------
+function drawPL(body, res) {
+  const cfg = state.honcho, P = plOf(res, cfg);
+  const r = (n, v, cls) => `<tr class="${cls || ""}"><td>${esc(n)}</td><td class="r num">${yen(v)}</td></tr>`;
+  const left = P.fixed.slice(0, 9), mid = P.fixed.slice(9);
+  const cs = P.custom;
+  body.innerHTML = `<p class="note">事業用の売上と経費だけの損益計算書です。決算書の1ページ目と同じ並びで、金額は本帳簿（外した明細を除く）から計算しています。</p>
+    <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start">
+    <section class="panel nopad"><div class="tablewrap"><table class="tbl hc"><thead><tr><th>科目</th><th class="r">金額（円）</th></tr></thead><tbody>
+      ${r("① 売上（収入）金額（雑収入を含む）", P.income, "sub")}
+      ${r("　売上", P.sales)}${r("　雑収入", P.misc)}
+      ${r("⑦ 差引金額（①−⑥）　※仕入はなし", P.income, "sub")}
+      <tr class="grp"><td colspan="2">経費（⑧〜）</td></tr>
+      ${P.fixed.map((x) => r(x.name, x.amt)).join("")}
+      ${cs.map((x) => r(x.name + "（空欄行）", x.amt)).join("")}
+      ${r(MISC, P.zappi)}
+      ${r("㉜ 経費 計", P.expTotal, "sub")}
+      ${r("㉝ 差引金額（⑦−㉜）＝ 青色申告特別控除前の所得金額", P.net, "tot")}
+      ${r("㊹ 青色申告特別控除額（上限65万円）", P.deduction)}
+      ${r("㊺ 所得金額（㊸−㊹）", P.taxable, "tot")}
+    </tbody></table></div></section>
+    <section class="panel nopad"><div class="tablewrap"><table class="tbl hc"><thead><tr><th>月</th><th class="r">売上（収入）金額</th></tr></thead><tbody>
+      ${P.monthly.map((v, i) => r(`${i + 1}月`, v)).join("")}${r("計", P.monthly.reduce((a, b) => a + b, 0), "sub")}
+    </tbody></table></div></section></div>
+    <p class="note">空欄行は ${cs.length} / ${MAX_CUSTOM} 行を使っています。経費の合計が思ったより少ないときは、仕訳帳・元帳で「経費に入れる」から外した明細がないか、マイ帳簿で「事業」印が付いているかを見てください。</p>`;
 }
 
 // ---------- 試算表 ----------

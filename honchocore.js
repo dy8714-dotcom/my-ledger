@@ -220,3 +220,24 @@ export function ledgerOf(name, res, cfg) {
   }));
   return { open, items, side };
 }
+
+// 損益計算書（決算書1ページ目の形）
+export function plOf(res, cfg) {
+  const get = (n) => (res.rows.find((r) => r.name === n) || { bal: 0 }).bal;
+  const sales = get("売上"), misc = get("雑収入");
+  const income = sales + misc; // ① 売上（収入）金額（雑収入を含む）
+  const exp = (n) => get(n);
+  const fixed = EXP_ROWS.map((n) => ({ name: n, amt: exp(n) }));
+  const custom = customRows(cfg).map((n) => ({ name: n, amt: exp(n) }));
+  const zappi = exp(MISC);
+  const expTotal = [...fixed, ...custom].reduce((t, r) => t + r.amt, 0) + zappi;
+  const net = income - expTotal; // ㉝ 差引金額（青色申告特別控除前の所得）
+  const deduction = Math.min(650000, Math.max(0, net));
+  // 月別の売上（収入）
+  const monthly = Array(12).fill(0);
+  res.entries.forEach((e) => e.lines.forEach((l) => {
+    if (!REV_ROWS.includes(l.name)) return;
+    monthly[+e.date.slice(5, 7) - 1] += l.side === "credit" ? l.amount : -l.amount;
+  }));
+  return { sales, misc, income, fixed, custom, zappi, expTotal, net, deduction, taxable: net - deduction, monthly };
+}
