@@ -5,7 +5,7 @@
 <meta name="viewport" id="vp" content="width=device-width, initial-scale=1">
 <script>try { if (localStorage.getItem("ledger.viewMode") === "pc") document.getElementById("vp").setAttribute("content", "width=1100"); } catch (e) {}</script>
 <title>マイ帳簿サイト</title>
-<link rel="stylesheet" href="style.css?v=0.2I12c">
+<link rel="stylesheet" href="style.css?v=0.2I13b">
 </head>
 <body>
 <header>
@@ -13,7 +13,7 @@
   <div class="header-right">
     <span id="hdr-check" class="hdrcheck"></span>
     <span id="user-email" class="user"></span>
-    <span id="version" class="version">v0.2（手順I12c：記帳画面の改善（月次決算の帯・残高表）と残高合わせ）</span>
+    <span id="version" class="version">v0.2（手順J1：本帳簿 仕訳帳・元帳・試算表・科目の対応表）</span>
     <button id="btn-view" type="button" class="header-btn" title="スマホの表示を切り替えます">PC表示にする</button>
     <button id="btn-logout" type="button" class="header-btn" hidden>ログアウト</button>
   </div>
@@ -31,6 +31,7 @@
   <button type="button" data-tab="ledger">元帳・検索</button>
   <button type="button" data-tab="monthend">月末</button>
   <button type="button" data-tab="salary">給与</button>
+  <button type="button" data-tab="honcho">本帳簿</button>
   <button type="button" data-tab="settings">設定</button>
 </nav>
 
@@ -47,6 +48,6 @@
 
 <div id="modal" hidden></div>
 
-<script type="module" src="app.js?v=0.2I12c"></script>
+<script type="module" src="app.js?v=0.2I13b"></script>
 </body>
 </html>

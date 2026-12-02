@@ -487,3 +487,8 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 #sidebal .sbr.hit { background: #e6f1fb; }
 @media (max-width: 1735px) { #sidebal { display: none; } }
 @media print { #sidebal { display: none !important; } }
+
+/* 本帳簿 */
+#view .tbl.hc tr.first td { border-top: 1px solid #d5dbe5; }
+#view .tag { display: inline-block; font-size: 11px; padding: 0 6px; border-radius: 4px; background: #e8edf5; color: #1f3a5f; }
+#view .tag.warn { background: #fff4e6; color: #874607; }

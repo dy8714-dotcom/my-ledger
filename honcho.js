@@ -1,0 +1,285 @@
+// 本帳簿（手順J1）：仕訳帳・総勘定元帳・試算表・科目の対応表・償却資産・期首繰越
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I13b";
+import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I13b";
+import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { EXP_ROWS, DEFAULT_CUSTOM, MAX_CUSTOM, MISC, REV_ROWS, NONE, FIRST_YEAR, DEFAULT_MAP, DEFAULT_OPEN, TREAT, BS_ORDER,
+  customRows, expenseRows, kindOf, treatOf, defaultTreat, deprOfYear, isBizAsset, rowFor, computeYear, ledgerOf, buildEntries } from "./honchocore.js?v=0.2I13b";
+
+const SUBS = [["journal", "仕訳帳"], ["ledger", "総勘定元帳"], ["trial", "試算表"], ["map", "科目の対応表"], ["assets", "償却資産"], ["open", "期首繰越"]];
+
+export async function loadHoncho() {
+  const snap = await getDoc(doc(col("meta"), "honcho"));
+  const d = snap.exists() ? snap.data() : {};
+  state.honcho = { map: d.map || {}, overrides: d.overrides || {}, rules: d.rules || [], custom: d.custom || DEFAULT_CUSTOM.slice(), openings: d.openings || {}, assetExpRow: d.assetExpRow || "消耗品費", checked: d.checked || {} };
+  return state.honcho;
+}
+async function saveHoncho() {
+  await setDoc(doc(col("meta"), "honcho"), { ...state.honcho, updatedAt: serverTimestamp() });
+}
+
+const ctxOf = (list) => ({ cfg: state.honcho, vouchers: list, accountsById: state.accountsById, partiesById: state.partiesById, assets: state.assets });
+const num = (n) => (n === 0 ? `<span class="muted">0</span>` : yen(n));
+
+export async function renderHoncho() {
+  const h = (state.hc = state.hc || { year: new Date().getFullYear() < FIRST_YEAR ? FIRST_YEAR : new Date().getFullYear(), sub: "journal", month: "all", acc: "" });
+  $("view").innerHTML = `<div class="placeholder">本帳簿を組み立てています…</div>`;
+  let list;
+  try {
+    if (!state.honcho) await loadHoncho();
+    list = await loadAllVouchers();
+  } catch (err) { showError("本帳簿の読み込みに失敗しました：" + (err.code || err.message)); return; }
+  if (state.tab !== "honcho") return;
+  const years = [];
+  for (let y = FIRST_YEAR; y <= Math.max(new Date().getFullYear(), FIRST_YEAR); y++) years.push(y);
+  const res = computeYear(h.year, ctxOf(list));
+  const gapOk = res.gap === 0 && res.totalDr === res.totalCr;
+  $("view").innerHTML = `
+    <div class="monthbar">
+      <h2 style="min-width:120px">本帳簿</h2>
+      <select id="hc-year">${years.map((y) => `<option value="${y}"${y === h.year ? " selected" : ""}>${y}年</option>`).join("")}</select>
+      <span class="note">マイ帳簿の「事業」印の明細から自動で作ります。マイ帳簿の仕訳は変わりません。</span>
+      <span class="spacer"></span>
+      <span class="${gapOk ? "okbadge" : "warnbadge"}" id="hc-ok">${gapOk ? "貸借一致 ✓" : `貸借が合いません（差額 ¥${yen(Math.abs(res.gap) || Math.abs(res.totalDr - res.totalCr))}）`}</span>
+      <span class="okbadge">事業所得（暫定） ¥${yen(res.net)}</span>
+    </div>
+    <div class="subtabs" id="hc-subs">${SUBS.map(([k, n]) => `<button type="button" data-sub="${k}" class="${h.sub === k ? "active" : ""}">${n}</button>`).join("")}</div>
+    <div id="hc-body"></div>`;
+  $("hc-year").addEventListener("change", (e) => { h.year = +e.target.value; renderHoncho(); });
+  $("hc-subs").addEventListener("click", (e) => { const b = e.target.closest("button[data-sub]"); if (b) { h.sub = b.dataset.sub; renderHoncho(); } });
+  const body = $("hc-body");
+  ({ journal: drawJournal, ledger: drawLedger, trial: drawTrial, map: drawMap, assets: drawAssets, open: drawOpen })[h.sub](body, res, list);
+}
+
+
+const chkBox = (src) => `<input type="checkbox" data-chk="${esc(src)}"${(state.honcho.checked || {})[src] ? " checked" : ""}>`;
+// 確認済みの印と「経費に入れる」の切り替え（仕訳帳・元帳で共通）
+function wireChecks(root) {
+  const cfg = state.honcho;
+  root.querySelectorAll("input[data-chk]").forEach((c) => c.addEventListener("change", async () => {
+    cfg.checked = { ...(cfg.checked || {}) };
+    if (c.checked) cfg.checked[c.dataset.chk] = true; else delete cfg.checked[c.dataset.chk];
+    try { await saveHoncho(); } catch (err) { showError("保存できませんでした：" + (err.code || err.message)); }
+  }));
+  root.querySelectorAll("input[data-inc]").forEach((c) => c.addEventListener("change", async () => {
+    cfg.overrides = { ...(cfg.overrides || {}) };
+    cfg.overrides[c.dataset.inc] = NONE; // 外す
+    try { await saveHoncho(); } catch (err) { showError("保存できませんでした：" + (err.code || err.message)); return; }
+    renderHoncho();
+  }));
+  root.querySelectorAll("button[data-back]").forEach((b) => b.addEventListener("click", async () => {
+    cfg.overrides = { ...(cfg.overrides || {}) }; delete cfg.overrides[b.dataset.back];
+    try { await saveHoncho(); } catch (err) { showError("保存できませんでした：" + (err.code || err.message)); return; }
+    renderHoncho();
+  }));
+}
+function excludedPanel(res) {
+  const ex = res.excluded || [];
+  if (!ex.length) return "";
+  return `<section class="panel nopad" style="margin-top:12px"><div class="panel-head"><h3><span class="bar"></span>本帳簿から外した明細（${ex.length}件）</h3><span class="note">経費に入れず、事業主貸・事業主借で処理しています。</span></div>
+    <div class="tablewrap"><table class="tbl hc"><tbody>${ex.map((e) => `<tr><td style="width:56px">${esc(e.date.slice(5).replace("-", "/"))}</td><td>${esc(e.name)}</td><td class="r num">${yen(e.amount)}</td><td class="note">${esc([e.party, e.memo].filter(Boolean).join(" ／ "))}</td><td style="width:90px"><button type="button" class="sub" data-back="${esc(e.src)}">戻す</button></td></tr>`).join("")}</tbody></table></div></section>`;
+}
+
+// ---------- 仕訳帳 ----------
+function drawJournal(body, res, list) {
+  const h = state.hc, cfg = state.honcho;
+  const months = [["all", "1年分"], ...Array.from({ length: 12 }, (_, i) => [String(i + 1), `${i + 1}月`])];
+  const es = res.entries.filter((e) => h.month === "all" || +e.date.slice(5, 7) === +h.month);
+  const rows = es.map((e) => {
+    const drs = e.lines.filter((l) => l.side === "debit"), crs = e.lines.filter((l) => l.side === "credit");
+    const n = Math.max(drs.length, crs.length);
+    const memo = [e.title, e.party, ...new Set(e.lines.map((l) => l.memo).filter(Boolean))].filter(Boolean).join(" ／ ");
+    let html = "";
+    for (let i = 0; i < n; i++) {
+      const d = drs[i], c = crs[i];
+      const chg = [d, c].find((l) => l && l.src);
+      html += `<tr class="${i === 0 ? "first" : ""}"><td>${i === 0 ? esc(e.date.slice(5).replace("-", "/")) : ""}</td>
+        <td>${d ? lname(d) : ""}</td><td class="r num">${d ? yen(d.amount) : ""}</td>
+        <td>${c ? lname(c) : ""}</td><td class="r num">${c ? yen(c.amount) : ""}</td>
+        <td class="note">${i === 0 ? esc(memo) : ""}</td>
+        <td style="text-align:center">${chg ? chkBox(chg.src) : ""}</td><td style="text-align:center">${chg ? `<input type="checkbox" data-inc="${esc(chg.src)}" checked>` : ""}</td>
+        <td>${chg ? `<button type="button" class="sub" data-chg="${esc(chg.src)}" data-acc="${chg.accNo}" data-party="${esc(e.partyId || "")}" data-row="${esc(chg.name)}">科目変更</button>` : ""}</td></tr>`;
+    }
+    return html;
+  }).join("");
+  body.innerHTML = `<div class="monthbar"><div class="seg" id="hc-month">${months.map(([k, n]) => `<button type="button" data-m="${k}" class="${h.month === k ? "on" : ""}">${n}</button>`).join("")}</div>
+      <span class="note">${es.length}件。「事業主借・事業主貸」は、生活の口座・現金とのやり取りを受ける科目です（自動）。</span></div>
+    <section class="panel nopad"><div class="tablewrap"><table class="tbl hc">
+      <thead><tr><th style="width:56px">日付</th><th>借方科目</th><th class="r">金額</th><th>貸方科目</th><th class="r">金額</th><th>摘要</th><th style="width:46px" title="目で見て確認した印">確認</th><th style="width:60px" title="外すと、決算書の経費に入れず、事業主貸・事業主借で処理します">経費に入れる</th><th style="width:90px"></th></tr></thead>
+      <tbody>${rows || `<tr><td colspan="9" class="empty">この期間の仕訳はありません。</td></tr>`}</tbody></table></div></section>${excludedPanel(res)}`;
+  $("hc-month").addEventListener("click", (e) => { const b = e.target.closest("button[data-m]"); if (b) { h.month = b.dataset.m; drawJournal(body, res, list); } });
+  body.querySelectorAll("button[data-chg]").forEach((b) => b.addEventListener("click", () => openChange(b.dataset)));
+  wireChecks(body);
+  function lname(l) { return `${esc(l.name)}${l.how === "line" ? ` <span class="tag">変更済み</span>` : l.how === "rule" ? ` <span class="tag">取引先ルール</span>` : l.how === "fallback" ? ` <span class="tag warn">未対応の科目</span>` : ""}`; }
+}
+
+// 明細の科目を、本帳簿だけで変える
+function openChange(d) {
+  const cfg = state.honcho;
+  const acc = state.accounts.find((a) => a.no === +d.acc);
+  const isRev = acc && acc.kind === "revenue";
+  const opts = (isRev ? REV_ROWS : expenseRows(cfg)).concat([NONE]);
+  const party = d.party && state.partiesById[d.party] ? state.partiesById[d.party].name : "";
+  openModal(`<div class="dialog" role="dialog" aria-modal="true"><h2>決算書の科目を変える</h2>
+    <p class="note">本帳簿の中だけの変更です。マイ帳簿の仕訳・科目は変わりません。</p>
+    <p>いまの科目：<b>${esc(d.row)}</b>（マイ帳簿の科目：${esc(acc ? acc.name : "")}）</p>
+    <label>変更後<select id="hc-newrow">${opts.map((o) => `<option value="${esc(o)}"${o === d.row ? " selected" : ""}>${o === NONE ? "本帳簿に入れない（事業主貸・事業主借で処理）" : esc(o)}</option>`).join("")}</select></label>
+    <div style="margin:10px 0"><label><input type="radio" name="hc-scope" value="line" checked> この明細だけ</label><br>
+      ${party ? `<label><input type="radio" name="hc-scope" value="rule"> 「${esc(acc.name)}」×「${esc(party)}」は、今後もずっとこの科目にする</label>` : `<span class="note">取引先が入っていない明細は「この明細だけ」になります。</span>`}</div>
+    <div class="actions"><button type="button" class="sub" id="hc-cx">やめる</button><button type="button" class="primary" id="hc-ok2">変更する</button></div></div>`);
+  $("hc-cx").onclick = closeModal;
+  $("hc-ok2").onclick = async () => {
+    const row = $("hc-newrow").value;
+    const scope = (document.querySelector('input[name="hc-scope"]:checked') || {}).value || "line";
+    if (scope === "rule") {
+      cfg.rules = (cfg.rules || []).filter((r) => !(r.accNo === +d.acc && r.partyId === d.party));
+      cfg.rules.push({ accNo: +d.acc, partyId: d.party, row });
+    } else {
+      cfg.overrides = { ...(cfg.overrides || {}), [d.chg]: row };
+    }
+    try { await saveHoncho(); } catch (err) { showError("保存できませんでした：" + (err.code || err.message)); return; }
+    closeModal(); renderHoncho();
+  };
+}
+
+// ---------- 総勘定元帳 ----------
+function drawLedger(body, res) {
+  const h = state.hc, cfg = state.honcho;
+  const names = [...new Set([...BS_ORDER.filter((n) => res.rows.some((r) => r.name === n)), ...res.rows.filter((r) => r.kind === "revenue").map((r) => r.name), ...res.rows.filter((r) => r.kind === "expense").map((r) => r.name)])];
+  if (!names.includes(h.acc)) h.acc = names[0] || "";
+  const L = h.acc ? ledgerOf(h.acc, res, cfg) : { open: 0, items: [], side: "debit" };
+  body.innerHTML = `<div class="monthbar"><label>科目 <select id="hc-acc">${names.map((n) => `<option${n === h.acc ? " selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+      <span class="note">${L.side === "debit" ? "借方に増える科目" : "貸方に増える科目"}</span></div>
+    <section class="panel nopad"><div class="tablewrap"><table class="tbl hc"><thead><tr><th style="width:56px">日付</th><th>相手の科目</th><th>摘要</th><th class="r">借方</th><th class="r">貸方</th><th class="r">残高</th><th style="width:46px">確認</th><th style="width:60px">経費に入れる</th></tr></thead><tbody>
+      <tr class="sub"><td></td><td colspan="4">期首</td><td class="r num">${yen(L.open)}</td><td></td><td></td></tr>
+      ${L.items.map((i) => `<tr><td>${esc(i.date.slice(5).replace("-", "/"))}</td><td>${esc(i.other)}</td><td class="note">${esc([i.party, i.memo].filter(Boolean).join(" ／ "))}</td><td class="r num">${i.side === "debit" ? yen(i.amount) : ""}</td><td class="r num">${i.side === "credit" ? yen(i.amount) : ""}</td><td class="r num">${yen(i.bal)}</td><td style="text-align:center">${i.src ? chkBox(i.src) : ""}</td><td style="text-align:center">${i.src ? `<input type="checkbox" data-inc="${esc(i.src)}" checked>` : ""}</td></tr>`).join("") || `<tr><td colspan="8" class="empty">動きはありません。</td></tr>`}
+      </tbody></table></div></section>`;
+  $("hc-acc").addEventListener("change", (e) => { h.acc = e.target.value; drawLedger(body, res); });
+  wireChecks(body);
+}
+
+// ---------- 試算表 ----------
+function drawTrial(body, res) {
+  const cfg = state.honcho;
+  const row = (r) => `<tr><td>${esc(r.name)}</td><td class="r num">${num(r.open)}</td><td class="r num">${num(r.dr)}</td><td class="r num">${num(r.cr)}</td><td class="r num" style="font-weight:700">${num(r.bal)}</td></tr>`;
+  const grp = (title, rs) => rs.length ? `<tr class="grp"><td colspan="5">${title}</td></tr>${rs.map(row).join("")}` : "";
+  const byOrder = (names) => names.map((n) => res.rows.find((r) => r.name === n)).filter(Boolean);
+  const exp = expenseRows(cfg).map((n) => res.rows.find((r) => r.name === n)).filter(Boolean);
+  const assets = byOrder(["売掛金", "工具器具備品", "車両運搬具", "ソフトウェア", "一括償却資産", "事業主貸"]);
+  const liab = byOrder(["未払費用", "事業主借", "元入金"]);
+  const rev = REV_ROWS.map((n) => res.rows.find((r) => r.name === n)).filter(Boolean);
+  const gapOk = res.gap === 0 && res.totalDr === res.totalCr;
+  body.innerHTML = `<section class="panel nopad"><div class="tablewrap"><table class="tbl hc"><thead><tr><th>科目</th><th class="r">期首</th><th class="r">借方</th><th class="r">貸方</th><th class="r">残高</th></tr></thead><tbody>
+    ${grp("資産・事業主貸", assets)}${grp("負債・資本", liab)}${grp("収益（売上）", rev)}${grp("経費（決算書の行）", exp)}
+    <tr class="sub"><td>収益 − 経費（事業所得・青色申告特別控除前）</td><td></td><td></td><td></td><td class="r num" style="font-weight:700">${yen(res.net)}</td></tr>
+    <tr class="${gapOk ? "sub" : "tot"}"><td>貸借の確認：資産 − （負債・資本 ＋ 所得）</td><td></td><td class="r num">${yen(res.totalDr)}</td><td class="r num">${yen(res.totalCr)}</td><td class="r num">${res.gap === 0 ? "一致 ✓" : yen(res.gap)}</td></tr>
+    </tbody></table></div></section>
+    <p class="note">2025年分の決算書との見比べ：経費の計は ¥489,070、事業所得は ¥339,246 でした。</p>`;
+}
+
+// ---------- 科目の対応表 ----------
+function drawMap(body, res, list) {
+  const cfg = state.honcho;
+  const used = {};
+  (list || []).forEach((v) => {
+    if (!v.date || v.date.slice(0, 4) !== String(state.hc.year) || v.deleted) return;
+    (v.lines || []).forEach((l) => { if (l.biz === "biz") used[l.accId] = (used[l.accId] || 0) + 1; });
+  });
+  const accs = state.accounts.filter((a) => (a.kind === "expense" || a.kind === "revenue") && !a.hidden);
+  const showAcc = (a) => used[a.id] || DEFAULT_MAP[a.no] || (cfg.map || {})[a.no];
+  const cur = (a) => (cfg.map || {})[a.no] || DEFAULT_MAP[a.no] || (a.kind === "revenue" ? "雑収入" : MISC);
+  const sel = (a) => {
+    const opts = (a.kind === "revenue" ? REV_ROWS : expenseRows(cfg)).concat([NONE]);
+    return `<select data-acc="${a.no}">${opts.map((o) => `<option value="${esc(o)}"${o === cur(a) ? " selected" : ""}>${o === NONE ? "対象外（事業主貸・借）" : esc(o)}</option>`).join("")}</select>`;
+  };
+  const tr = (a) => `<tr><td>${a.no} ${esc(a.name)}</td><td>${sel(a)}${!DEFAULT_MAP[a.no] && !(cfg.map || {})[a.no] ? ` <span class="tag warn">未設定（${a.kind === "revenue" ? "雑収入" : MISC}）</span>` : ""}</td><td class="r num note">${used[a.id] ? `${used[a.id]}明細` : ""}</td></tr>`;
+  const main = accs.filter(showAcc), rest = accs.filter((a) => !showAcc(a));
+  const cs = customRows(cfg);
+  body.innerHTML = `<p class="note">マイ帳簿の科目が、決算書のどの行になるかを決めます。ここを変えても、毎日の記帳・マイ帳簿の集計は変わりません（決算書の経費だけが変わります）。</p>
+    <section class="panel nopad"><div class="tablewrap"><table class="tbl hc"><thead><tr><th style="width:36%">マイ帳簿の科目</th><th>決算書の行</th><th class="r">${state.hc.year}年の事業印</th></tr></thead><tbody>${main.map(tr).join("")}</tbody></table></div></section>
+    ${rest.length ? `<details style="margin:10px 0"><summary class="note">その他の科目（事業印の明細がまだない）</summary><div class="tablewrap"><table class="tbl hc"><tbody>${rest.map(tr).join("")}</tbody></table></div></details>` : ""}
+    <section class="panel" style="padding:10px 14px;margin-top:12px"><h3 style="margin:0 0 6px">決算書の空欄行（最大${MAX_CUSTOM}行・いま${cs.length}行）</h3>
+      <div id="hc-custom">${cs.map((c, i) => `<input data-ci="${i}" value="${esc(c)}" style="width:170px;margin-right:6px">`).join("")}
+      ${cs.length < MAX_CUSTOM ? `<button type="button" class="sub" id="hc-addrow">＋行を足す</button>` : ""}</div>
+      <p class="note">名前を直すと、対応表と変更済みの明細も新しい名前に付け替わります。</p></section>
+    ${(cfg.rules || []).length ? `<section class="panel" style="padding:10px 14px;margin-top:12px"><h3 style="margin:0 0 6px">取引先ごとのルール</h3>${cfg.rules.map((r, i) => `<div>${esc((state.accounts.find((a) => a.no === r.accNo) || {}).name || r.accNo)} × ${esc((state.partiesById[r.partyId] || {}).name || "")} → <b>${esc(r.row)}</b> <button type="button" class="sub" data-delrule="${i}">解除</button></div>`).join("")}</section>` : ""}`;
+  body.querySelectorAll("select[data-acc]").forEach((s) => s.addEventListener("change", async () => {
+    cfg.map = { ...(cfg.map || {}), [s.dataset.acc]: s.value };
+    await persist();
+  }));
+  body.querySelectorAll("input[data-ci]").forEach((inp) => inp.addEventListener("change", async () => {
+    const i = +inp.dataset.ci, old = cs[i], nv = inp.value.trim();
+    if (!nv || nv === old || expenseRows(cfg).includes(nv) || REV_ROWS.includes(nv)) { inp.value = old; return; }
+    cfg.custom = cs.map((c, k) => (k === i ? nv : c));
+    const ren = (x) => (x === old ? nv : x);
+    cfg.map = Object.fromEntries(Object.entries(cfg.map || {}).map(([k, v]) => [k, ren(v)]));
+    cfg.overrides = Object.fromEntries(Object.entries(cfg.overrides || {}).map(([k, v]) => [k, ren(v)]));
+    cfg.rules = (cfg.rules || []).map((r) => ({ ...r, row: ren(r.row) }));
+    // 既定の対応で空欄行を指していた分も、名前を付け替える
+    Object.entries(DEFAULT_MAP).forEach(([k, v]) => { if (v === old && !(cfg.map || {})[k]) cfg.map[k] = nv; });
+    await persist();
+  }));
+  const add = $("hc-addrow");
+  if (add) add.addEventListener("click", async () => {
+    let n = "新しい行", k = 1;
+    while (expenseRows(cfg).includes(n)) n = "新しい行" + ++k;
+    cfg.custom = [...cs, n]; await persist();
+  });
+  body.querySelectorAll("button[data-delrule]").forEach((b) => b.addEventListener("click", async () => { cfg.rules.splice(+b.dataset.delrule, 1); await persist(); }));
+  async function persist() {
+    try { await saveHoncho(); } catch (err) { showError("保存できませんでした：" + (err.code || err.message)); return; }
+    renderHoncho();
+  }
+}
+
+// ---------- 償却資産 ----------
+function drawAssets(body) {
+  const y = state.hc.year, cfg = state.honcho;
+  const list = (state.assets || []).filter((a) => isBizAsset(a, state.accountsById));
+  const tr = (a) => {
+    const t = treatOf(a), pre = (a.acquiredDate || "") < `${FIRST_YEAR}-01-01`;
+    const d = deprOfYear(a, t, y);
+    return `<tr><td>${esc(a.name)}</td><td>${esc(a.acquiredDate || "")}</td><td class="r num">${yen(a.amount || 0)}</td>
+      <td>${pre ? `<span class="note">対象外（${FIRST_YEAR}年より前の取得分は、2025年までの決算書の扱い）</span>` : `<select data-as="${a.id}">${Object.entries(TREAT).map(([k, n]) => `<option value="${k}"${k === t ? " selected" : ""}>${n}${k === defaultTreat(a) ? "（初期値）" : ""}</option>`).join("")}</select>`}</td>
+      <td>${!pre && t === "depreciate" ? `<input data-life="${a.id}" value="${a.usefulLife || 5}" inputmode="numeric" style="width:44px">年` : ""}</td>
+      <td class="r num">${pre ? "" : yen(t === "expense" ? ((a.acquiredDate || "").slice(0, 4) === String(y) ? a.amount : 0) : d)}</td></tr>`;
+  };
+  body.innerHTML = `<p class="note">事業用の償却資産について、青色申告での扱いを選びます。初期値は、30万円未満は「取得年に全額経費」、30万円以上は「税法で償却」です。月割り償却の仕訳（マイ帳簿）は、本帳簿には出しません。</p>
+    <section class="panel nopad"><div class="tablewrap"><table class="tbl hc"><thead><tr><th>品名</th><th>取得日</th><th class="r">取得額</th><th>本帳簿での扱い</th><th>耐用年数</th><th class="r">${y}年の経費</th></tr></thead><tbody>
+      ${list.map(tr).join("") || `<tr><td colspan="6" class="empty">事業用の償却資産はありません。</td></tr>`}</tbody></table></div></section>
+    <p class="note">30万円未満の「取得年に全額経費」（青色申告の特例）は、1年の合計が300万円までです。耐用年数は、パソコンなどは4〜5年、自社で使うソフトは5年が目安です（申告前に確認してください）。</p>`;
+  body.querySelectorAll("select[data-as]").forEach((s) => s.addEventListener("change", async () => { await saveAsset(s.dataset.as, { taxTreatment: s.value }); }));
+  body.querySelectorAll("input[data-life]").forEach((s) => s.addEventListener("change", async () => {
+    const n = Math.max(1, parseInt(s.value, 10) || 5); await saveAsset(s.dataset.life, { usefulLife: n }); }));
+}
+async function saveAsset(id, patch) {
+  try { await updateDoc(doc(col("assets"), id), { ...patch, updatedAt: serverTimestamp() }); }
+  catch (err) { showError("保存できませんでした：" + (err.code || err.message)); return; }
+  const a = state.assets.find((x) => x.id === id); if (a) Object.assign(a, patch);
+  renderHoncho();
+}
+
+// ---------- 期首繰越 ----------
+function drawOpen(body, res) {
+  const y = state.hc.year, cfg = state.honcho;
+  const manual = !!(cfg.openings || {})[y];
+  const o = res.open;
+  const F = [["売掛金", "売掛金（Uber・Rocket Now）"], ["事業主貸", "事業主貸（名古屋の預け金など）"], ["未払費用", "未払費用"], ["元入金", "元入金"]];
+  const gap = (o.売掛金 || 0) + (o.事業主貸 || 0) - (o.未払費用 || 0) - (o.元入金 || 0);
+  body.innerHTML = `<p class="note">${y}年1月1日の残高です。${y === FIRST_YEAR ? "2025年分の決算書（令和7年分）の期末の数字です。" : manual ? "手で入れた数字を使っています。" : "前の年の期末から自動で引き継いでいます。"}</p>
+    <section class="panel" style="padding:12px 16px;max-width:560px"><table class="tbl"><tbody>
+      ${F.map(([k, n]) => `<tr><td>${n}</td><td class="r"><input data-op="${k}" value="${o[k] || 0}" inputmode="numeric" style="width:120px;text-align:right" ${y === FIRST_YEAR || manual ? "" : "disabled"}></td></tr>`).join("")}
+      <tr class="sub"><td>借方 − 貸方</td><td class="r num">${gap === 0 ? "一致 ✓" : yen(gap)}</td></tr></tbody></table>
+      ${y === FIRST_YEAR || manual ? `<div class="actions"><button type="button" class="primary" id="hc-opsave">保存する</button></div>` : `<div class="actions"><button type="button" class="sub" id="hc-opmanual">手で入れ直す</button></div>`}
+    </section>
+    <p class="note">元入金 ＝ 前年の元入金 ＋ 所得 ＋ 事業主借 − 事業主貸 で求めます（2025年：24,934 ＋ 339,246 ＋ 520,929 − 863,565 ＝ 21,544）。</p>`;
+  const sv = $("hc-opsave");
+  if (sv) sv.addEventListener("click", async () => {
+    const out = {};
+    body.querySelectorAll("input[data-op]").forEach((i) => { const n = parseInt(String(i.value).replace(/[^\d-]/g, ""), 10) || 0; if (n) out[i.dataset.op] = n; });
+    cfg.openings = { ...(cfg.openings || {}), [y]: out };
+    try { await saveHoncho(); } catch (err) { showError("保存できませんでした：" + (err.code || err.message)); return; }
+    renderHoncho();
+  });
+  const mn = $("hc-opmanual");
+  if (mn) mn.addEventListener("click", async () => { cfg.openings = { ...(cfg.openings || {}), [y]: { ...o } }; await saveHoncho(); renderHoncho(); });
+}
