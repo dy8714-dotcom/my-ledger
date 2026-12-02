@@ -1,23 +1,25 @@
 // マイ帳簿サイト（ログインと、メニューの切り替え）
 import { GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I16";
-import { $, esc, showError } from "./util.js?v=0.2I16";
-import { renderSettings } from "./settings.js?v=0.2I16";
-import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I16";
-import { renderSales } from "./salesbook.js?v=0.2I16";
-import { renderTrial } from "./trial.js?v=0.2I16";
-import { renderLedger } from "./ledger.js?v=0.2I16";
-import { renderBS, renderPL } from "./statements.js?v=0.2I16";
-import { renderCF } from "./cashflow.js?v=0.2I16";
-import { renderAnnual } from "./annual.js?v=0.2I16";
-import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I16";
-import { renderMonthEnd } from "./monthend.js?v=0.2I16";
-import { renderSalary } from "./salary.js?v=0.2I16";
-import { renderHoncho } from "./honcho.js?v=0.2I16";
-import { renderYearly } from "./yearly.js?v=0.2I16";
-import { renderBackupBanner } from "./backup.js?v=0.2I16";
-import "./print.js?v=0.2I16";
+import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I18";
+import { $, esc, showError } from "./util.js?v=0.2I18";
+import { renderSettings } from "./settings.js?v=0.2I18";
+import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I18";
+import { renderSales } from "./salesbook.js?v=0.2I18";
+import { renderTrial } from "./trial.js?v=0.2I18";
+import { renderLedger } from "./ledger.js?v=0.2I18";
+import { renderBS, renderPL } from "./statements.js?v=0.2I18";
+import { renderCF } from "./cashflow.js?v=0.2I18";
+import { renderAnnual } from "./annual.js?v=0.2I18";
+import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I18";
+import { renderMonthEnd } from "./monthend.js?v=0.2I18";
+import { renderSalary } from "./salary.js?v=0.2I18";
+import { renderHoncho } from "./honcho.js?v=0.2I18";
+import { renderYearly } from "./yearly.js?v=0.2I18";
+import { openLinks } from "./links.js?v=0.2I18";
+import { renderGraph } from "./graph.js?v=0.2I18";
+import { renderBackupBanner } from "./backup.js?v=0.2I18";
+import "./print.js?v=0.2I18";
 
 $("btn-login").addEventListener("click", async () => {
   showError("");
@@ -28,6 +30,7 @@ $("btn-login").addEventListener("click", async () => {
   }
 });
 $("btn-logout").addEventListener("click", () => signOut(auth));
+$("btn-links").addEventListener("click", () => openLinks(false));
 // スマホで PC の画面（横幅1100px）に切り替える。端末に覚えさせて、読み込み直す
 const viewIsPc = () => { try { return localStorage.getItem("ledger.viewMode") === "pc"; } catch (e) { return false; } };
 $("btn-view").textContent = viewIsPc() ? "スマホ表示に戻す" : "PC表示にする";
@@ -42,6 +45,7 @@ onAuthStateChanged(auth, async (user) => {
   $("nav").hidden = !user;
   $("view").hidden = !user;
   $("btn-logout").hidden = !user;
+  $("btn-links").hidden = !user;
   $("user-email").textContent = user ? user.email : "";
   if (!user) { renderBackupBanner(); return; }
   try {
@@ -69,7 +73,7 @@ $("nav").addEventListener("click", (e) => {
 function render() {
   document.querySelectorAll("#nav button").forEach((b) =>
     b.classList.toggle("active", b.dataset.tab === state.tab));
-  const fn = { entry: renderEntry, sales: renderSales, trial: renderTrial, bs: renderBS, pl: renderPL, cf: renderCF, annual: renderAnnual, breakdown: renderBreakdown, ledger: renderLedger, monthend: renderMonthEnd, salary: renderSalary, honcho: renderHoncho, yearly: renderYearly, settings: renderSettings }[state.tab];
+  const fn = { entry: renderEntry, sales: renderSales, trial: renderTrial, bs: renderBS, pl: renderPL, cf: renderCF, annual: renderAnnual, breakdown: renderBreakdown, ledger: renderLedger, monthend: renderMonthEnd, salary: renderSalary, honcho: renderHoncho, yearly: renderYearly, graph: renderGraph, settings: renderSettings }[state.tab];
   if (fn) {
     refreshHeaderCheck();
     return Promise.resolve(fn()).then(() => refreshHeaderCheck(), () => {});

@@ -501,3 +501,10 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 
 .lgr > div.ck { justify-content: center; padding: 7px 4px; cursor: default; }
 .lgr > div.ck input { width: 17px; height: 17px; cursor: pointer; }
+
+.gcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin: 10px 0; }
+.gcard { background: #fff; border: 1px solid #e7e3da; border-radius: 12px; padding: 12px; }
+.gcard h3 { margin: 0 0 2px; font-size: 15px; }
+.seg { display: inline-flex; border: 1px solid #c9c4b8; border-radius: 8px; overflow: hidden; }
+.seg button { border: none; background: #fff; padding: 5px 12px; font-size: 13px; cursor: pointer; }
+.seg button.on { background: #dbe8fb; color: #14407f; font-weight: bold; }
