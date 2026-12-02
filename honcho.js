@@ -1,9 +1,9 @@
 // 本帳簿（手順J1）：仕訳帳・総勘定元帳・試算表・科目の対応表・償却資産・期首繰越
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I13d";
-import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I13d";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I13e";
+import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I13e";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { EXP_ROWS, DEFAULT_CUSTOM, MAX_CUSTOM, MISC, REV_ROWS, NONE, FIRST_YEAR, DEFAULT_MAP, DEFAULT_OPEN, TREAT, BS_ORDER,
-  customRows, expenseRows, plOf, kindOf, treatOf, defaultTreat, deprOfYear, isBizAsset, rowFor, computeYear, ledgerOf, buildEntries } from "./honchocore.js?v=0.2I13d";
+  customRows, expenseRows, plOf, kindOf, treatOf, defaultTreat, deprOfYear, isBizAsset, rowFor, computeYear, ledgerOf, buildEntries } from "./honchocore.js?v=0.2I13e";
 
 const SUBS = [["journal", "仕訳帳"], ["ledger", "総勘定元帳"], ["trial", "試算表"], ["pl", "損益計算書"], ["map", "科目の対応表"], ["assets", "償却資産"], ["open", "期首繰越"]];
 
@@ -184,8 +184,34 @@ function drawLedger(body, res) {
   wireChecks(body); wireBulk(body, () => drawLedger(body, res));
 }
 
+
+// 診断：その年の明細の「事業／生活」の付き方を数える（本帳簿に拾われない理由を探すため）
+function diagHtml(list, year, open) {
+  const ys = String(year);
+  const cnt = {}; let nv = 0, nl = 0, kinds = {};
+  const accCnt = {};
+  (list || []).forEach((v) => {
+    if (!v.date || v.date.slice(0, 4) !== ys) return;
+    nv++; kinds[v.kind || "(通常)"] = (kinds[v.kind || "(通常)"] || 0) + 1;
+    (v.lines || []).forEach((l) => {
+      const a = state.accountsById[l.accId];
+      if (!a) { cnt["科目なし"] = (cnt["科目なし"] || 0) + 1; return; }
+      nl++;
+      const k = (a.kind === "expense" ? "経費" : a.kind === "revenue" ? "収益" : "資産・負債") + " ／ biz=" + JSON.stringify(l.biz);
+      cnt[k] = (cnt[k] || 0) + 1;
+      if (a.kind === "expense") { const t = (accCnt[a.no + " " + a.name] = accCnt[a.no + " " + a.name] || { biz: 0, other: 0 }); if (l.biz === "biz") t.biz++; else t.other++; }
+    });
+  });
+  const rows = Object.entries(cnt).sort().map(([k, n]) => `<tr><td>${esc(k)}</td><td class="r num">${n}</td></tr>`).join("");
+  const arows = Object.entries(accCnt).sort().map(([k, t]) => `<tr><td>${esc(k)}</td><td class="r num">${t.biz}</td><td class="r num">${t.other}</td></tr>`).join("");
+  return `<details style="margin:10px 0"${open ? " open" : ""}><summary class="note">診断（${year}年：伝票 ${nv}件・明細 ${nl}行）</summary>
+    <section class="panel nopad" style="max-width:640px"><table class="tbl hc"><thead><tr><th>明細の種類 ／ 事業・生活の値</th><th class="r">行数</th></tr></thead><tbody>${rows}</tbody></table></section>
+    <section class="panel nopad" style="max-width:640px;margin-top:8px"><table class="tbl hc"><thead><tr><th>経費の科目</th><th class="r">事業</th><th class="r">事業でない</th></tr></thead><tbody>${arows || `<tr><td colspan="3" class="empty">経費の明細がありません</td></tr>`}</tbody></table></section>
+    <p class="note">伝票の種類：${esc(Object.entries(kinds).map(([k, n]) => `${k} ${n}`).join("、"))}</p></details>`;
+}
+
 // ---------- 損益計算書（決算書1ページ目の形） ----------
-function drawPL(body, res) {
+function drawPL(body, res, list) {
   const cfg = state.honcho, P = plOf(res, cfg);
   const r = (n, v, cls) => `<tr class="${cls || ""}"><td>${esc(n)}</td><td class="r num">${yen(v)}</td></tr>`;
   const left = P.fixed.slice(0, 9), mid = P.fixed.slice(9);
@@ -208,6 +234,8 @@ function drawPL(body, res) {
     <section class="panel nopad"><div class="tablewrap"><table class="tbl hc"><thead><tr><th>月</th><th class="r">売上（収入）金額</th></tr></thead><tbody>
       ${P.monthly.map((v, i) => r(`${i + 1}月`, v)).join("")}${r("計", P.monthly.reduce((a, b) => a + b, 0), "sub")}
     </tbody></table></div></section></div>
+    ${P.expTotal === 0 ? `<div class="warnbadge" style="margin:10px 0;display:block">経費の合計が0円です。下の「診断」で、マイ帳簿の事業印の付き方を確認してください。</div>` : ""}
+    ${diagHtml(list, state.hc.year, P.expTotal === 0)}
     <p class="note">空欄行は ${cs.length} / ${MAX_CUSTOM} 行を使っています。経費の合計が思ったより少ないときは、仕訳帳・元帳で「経費に入れる」から外した明細がないか、マイ帳簿で「事業」印が付いているかを見てください。</p>`;
 }
 

@@ -1,10 +1,10 @@
 // 貸借内訳（9章・I8a）：科目の残高と、内訳（取引先ごと・固定資産ごと）の合計を照合する
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I13d";
-import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I13d";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I13e";
+import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I13e";
 import { setDoc, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { bsAt } from "./statements.js?v=0.2I13d";
-import { openReassign } from "./settle.js?v=0.2I13d";
-import { prefillRows, ticketById } from "./tickets.js?v=0.2I13d";
+import { bsAt } from "./statements.js?v=0.2I13e";
+import { openReassign } from "./settle.js?v=0.2I13e";
+import { prefillRows, ticketById } from "./tickets.js?v=0.2I13e";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const labelOf = (idx) => `${2000 + Math.floor(idx / 12)}年${(idx % 12) + 1}月`;
