@@ -1,9 +1,10 @@
 // 元帳・検索（条件で絞り込み、科目を1つ選ぶと残高を積み上げて表示）
-import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I14";
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I14";
-import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I14";
-import { createCombo } from "./combo.js?v=0.2I14";
-import { openEdit } from "./entry.js?v=0.2I14";
+import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I15";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I15";
+import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I15";
+import { createCombo } from "./combo.js?v=0.2I15";
+import { openEdit } from "./entry.js?v=0.2I15";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I15";
 import { doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -187,6 +188,7 @@ function drawScreen(all) {
       <p id="lg-msg" class="note"></p>
     </div>
     <div class="panel nopad"><div class="panel-head"><h3><span class="bar"></span><span id="lg-title">結果</span></h3></div>
+      <div id="lg-bulk" class="lgrow" style="padding:6px 12px"></div>
       <div class="lgscroll"><div class="lgtable" id="lg-grid"><div id="lg-head"></div><div id="lg-body"></div><div id="lg-foot"></div></div></div>
       <div id="lg-subtotal"></div></div>`;
 
@@ -194,10 +196,17 @@ function drawScreen(all) {
   const labelAcc = (id) => { const a = state.accountsById[id]; return a ? `${a.no} ${a.name}` : ""; };
   const labelFld = (id) => { const f = state.fieldsById[id]; return f ? `${f.no} ${hk(f.name)}` : ""; };
   const labelPty = (id) => { const p = state.partiesById[id]; return p ? hk(p.name) : ""; };
+  // 分野を選んでいるときは、その分野の仕訳で実際に使われた取引先だけを候補にする
+  const partiesForFields = () => {
+    const fs = C().fields;
+    if (!fs.length) return state.parties;
+    const used = new Set(all.filter((v) => fs.includes(v.fieldId) && v.partyId).map((v) => v.partyId));
+    return state.parties.filter((p) => used.has(p.id));
+  };
   const multiDefs = [
     ["lg-acc", "accounts", labelAcc, () => state.accounts.filter((a) => !isBlank(a)).map((a) => ({ id: a.id, no: a.no, name: a.name, kana: a.kana || "", count: 0, html: accChip(a) }))],
     ["lg-fld", "fields", labelFld, () => state.fields.map((f) => ({ id: f.id, no: f.no, name: f.name, kana: "", count: 0, html: `<span class="fd"><b>${esc(f.no)}</b>${esc(hk(f.name))}</span>` }))],
-    ["lg-pty", "parties", labelPty, () => state.parties.map((p) => ({ id: p.id, no: null, name: p.name, kana: p.kana || "", count: p.count || 0, spot: !!p.spot, html: `<span class="pn">${esc(hk(p.name))}</span>` }))]
+    ["lg-pty", "parties", labelPty, () => partiesForFields().map((p) => ({ id: p.id, no: null, name: p.name, kana: p.kana || "", count: p.count || 0, spot: !!p.spot, html: `<span class="pn">${esc(hk(p.name))}</span>` }))]
   ];
   const chipDraws = [];
   multiDefs.forEach(([hid, key, labelOf, getItems]) => {
@@ -317,33 +326,37 @@ function drawScreen(all) {
     const LIMIT = 1000;
     const shown = rows.slice(0, LIMIT);
     const c = (html, cls = "") => `<div class="${cls}">${html}</div>`;
+    const sel = (L.sel = L.sel || new Set());
+    const allIds = [...new Set(rows.map((x) => x.v.id))];
+    const chk = (v) => c(`<input type="checkbox" class="lg-ck" data-ck="${esc(v.id)}"${sel.has(v.id) ? " checked" : ""} aria-label="選ぶ">`, "ck");
     const common = (v) => c(esc(v.month + "-" + v.seq), "num muted");
     const rest = (v, l) => c(v.fieldId && state.fieldsById[v.fieldId] ? `<span class="fd"><b>${esc(state.fieldsById[v.fieldId].no)}</b>${esc(hk(state.fieldsById[v.fieldId].name))}</span>` : "") +
       c(esc(hk((state.partiesById[v.partyId] || {}).name || ""))) + c(esc(memoOf(v, l)) + (v.late ? ' <span class="chip late">後日記帳</span>' : "") + kindChip(v), "memo");
     let cols, head, body, foot;
     const n = rows.length;
     if (ledgerMode) {
-      cols = single ? "100px 100px minmax(170px,1.3fr) minmax(120px,1fr) minmax(110px,1fr) minmax(140px,1.4fr) 100px 100px 110px"
-        : "100px 100px minmax(170px,1.3fr) minmax(120px,1fr) minmax(110px,1fr) minmax(140px,1.4fr) 100px 100px";
-      head = ["日付", "伝番", "相手科目", "分野", "取引先", "摘要"].map((t) => c(t)).join("") + c("借方", "r") + c("貸方", "r") + (single ? c("残高", "r") : "");
-      body = (single ? `<div class="lgr open">${c("月初（期間の初め）残高", "r span8")}${c(yen(res.opening), "r num")}</div>` : "") +
-        shown.map((x, k) => `<div class="lgr ${k % 2 ? "alt" : ""}" data-vid="${esc(x.v.id)}">${c(dateCell(x.v))}${common(x.v)}${c(counterpart(x.v, x.l))}${rest(x.v, x.l)}` +
+      cols = single ? "34px 100px 100px minmax(170px,1.3fr) minmax(120px,1fr) minmax(110px,1fr) minmax(140px,1.4fr) 100px 100px 110px"
+        : "34px 100px 100px minmax(170px,1.3fr) minmax(120px,1fr) minmax(110px,1fr) minmax(140px,1.4fr) 100px 100px";
+      head = c(`<input type="checkbox" id="lg-ckall" aria-label="すべて選ぶ">`, "ck") + ["日付", "伝番", "相手科目", "分野", "取引先", "摘要"].map((t) => c(t)).join("") + c("借方", "r") + c("貸方", "r") + (single ? c("残高", "r") : "");
+      body = (single ? `<div class="lgr open">${c("")}${c("月初（期間の初め）残高", "r span8")}${c(yen(res.opening), "r num")}</div>` : "") +
+        shown.map((x, k) => `<div class="lgr ${k % 2 ? "alt" : ""}" data-vid="${esc(x.v.id)}">${chk(x.v)}${c(dateCell(x.v))}${common(x.v)}${c(counterpart(x.v, x.l))}${rest(x.v, x.l)}` +
           c(x.l.side === "debit" ? yen(x.l.amount) : "", "r num") + c(x.l.side === "credit" ? yen(x.l.amount) : "", "r num") + (single ? c(yen(x.bal), "r num b") : "") + `</div>`).join("");
       const d = rows.reduce((sum, x) => sum + (x.l.side === "debit" ? x.l.amount : 0), 0);
       const cr = rows.reduce((sum, x) => sum + (x.l.side === "credit" ? x.l.amount : 0), 0);
-      foot = `<div class="lgr tot">${c(`${n}件　平均 ¥${yen(n ? Math.round((d + cr) / n) : 0)}`, "span6")}${c(yen(d), "r num")}${c(yen(cr), "r num")}${single ? c(yen(shown.length ? rows[rows.length - 1].bal : res.opening), "r num") : ""}</div>`;
+      foot = `<div class="lgr tot">${c("")}${c(`${n}件　平均 ¥${yen(n ? Math.round((d + cr) / n) : 0)}`, "span6")}${c(yen(d), "r num")}${c(yen(cr), "r num")}${single ? c(yen(shown.length ? rows[rows.length - 1].bal : res.opening), "r num") : ""}</div>`;
     } else {
-      cols = "100px 100px minmax(170px,1.4fr) minmax(170px,1.4fr) minmax(120px,1fr) minmax(110px,1fr) minmax(140px,1.4fr) 110px";
-      head = ["日付", "伝番", "借方", "貸方", "分野", "取引先", "摘要"].map((t) => c(t)).join("") + c("金額", "r");
-      body = shown.map((x, k) => `<div class="lgr ${k % 2 ? "alt" : ""}" data-vid="${esc(x.v.id)}">${c(dateCell(x.v))}${common(x.v)}${c(accsOf(x.v, "debit"))}${c(accsOf(x.v, "credit"))}${rest(x.v, null)}${c(yen(x.total), "r num")}</div>`).join("");
+      cols = "34px 100px 100px minmax(170px,1.4fr) minmax(170px,1.4fr) minmax(120px,1fr) minmax(110px,1fr) minmax(140px,1.4fr) 110px";
+      head = c(`<input type="checkbox" id="lg-ckall" aria-label="すべて選ぶ">`, "ck") + ["日付", "伝番", "借方", "貸方", "分野", "取引先", "摘要"].map((t) => c(t)).join("") + c("金額", "r");
+      body = shown.map((x, k) => `<div class="lgr ${k % 2 ? "alt" : ""}" data-vid="${esc(x.v.id)}">${chk(x.v)}${c(dateCell(x.v))}${common(x.v)}${c(accsOf(x.v, "debit"))}${c(accsOf(x.v, "credit"))}${rest(x.v, null)}${c(yen(x.total), "r num")}</div>`).join("");
       const t = rows.reduce((sum, x) => sum + x.total, 0);
-      foot = `<div class="lgr tot">${c(`${n}件　平均 ¥${yen(n ? Math.round(t / n) : 0)}`, "span7")}${c(yen(t), "r num")}</div>`;
+      foot = `<div class="lgr tot">${c("")}${c(`${n}件　平均 ¥${yen(n ? Math.round(t / n) : 0)}`, "span7")}${c(yen(t), "r num")}</div>`;
     }
     if (!shown.length) body += `<div class="lgempty">条件に合う仕訳はありません。</div>`;
     $("lg-grid").style.setProperty("--cols", cols);
     $("lg-head").innerHTML = `<div class="lgr lgh">${head}</div>`;
     $("lg-body").innerHTML = body;
     $("lg-foot").innerHTML = foot;
+    drawBulk(allIds);
     $("lg-title").textContent = `結果　${n}件${n > LIMIT ? `（先頭の${LIMIT}件を表示）` : ""}`;
 
     // 小計
@@ -367,7 +380,47 @@ function drawScreen(all) {
     }
   }
 
+  // --- 選んでまとめて編集 ---
+  const curIds = () => [...new Set((last ? last.rows : []).map((x) => x.v.id))];
+  const selIds = () => { const s = (L.sel = L.sel || new Set()); return curIds().filter((id) => s.has(id)); };
+  function drawBulk(allIds) {
+    const k = selIds().length;
+    $("lg-bulk").innerHTML = `<span class="note"><b>${k}</b>件を選んでいます（結果 ${allIds.length}件）</span>
+      <button type="button" class="sub" id="lg-selall">全部チェック</button><button type="button" class="sub" id="lg-selnone">全部外す</button>
+      <button type="button" class="sub" id="lg-seq"${k ? "" : " disabled"}>順番に編集</button>
+      <button type="button" class="primary" id="lg-bulkedit"${k ? "" : " disabled"}>まとめて編集</button>`;
+    const ca = $("lg-ckall");
+    if (ca) { ca.checked = k > 0 && k === allIds.length; ca.indeterminate = k > 0 && k < allIds.length; }
+  }
+  const refreshChecks = () => { document.querySelectorAll("#lg-body .lg-ck").forEach((b) => { b.checked = L.sel.has(b.dataset.ck); }); drawBulk(curIds()); };
+  const setAll = (on) => { const s = (L.sel = L.sel || new Set()); curIds().forEach((id) => on ? s.add(id) : s.delete(id)); refreshChecks(); };
+  $("lg-bulk").addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    if (b.id === "lg-selall") setAll(true);
+    else if (b.id === "lg-selnone") setAll(false);
+    else if (b.id === "lg-seq") {
+      const ids = selIds(), n = ids.length;
+      const finish = () => renderLedger();
+      const step = (i) => {
+        while (i < n && !all.find((x) => x.id === ids[i])) i++;
+        if (i >= n) return finish();
+        openEdit(all.find((x) => x.id === ids[i]), () => step(i + 1), { i: i + 1, n, onSkip: () => step(i + 1), onStop: finish });
+      };
+      step(0);
+    } else if (b.id === "lg-bulkedit") {
+      const ids = new Set(selIds());
+      openBulkEdit(all.filter((v) => ids.has(v.id)), (cnt) => { L.sel = new Set(); renderLedger().then(() => { $("lg-msg").textContent = `${cnt}件を書き換えました。`; }); });
+    }
+  });
+  $("lg-head").addEventListener("change", (e) => { if (e.target.id === "lg-ckall") setAll(e.target.checked); });
+  $("lg-body").addEventListener("change", (e) => {
+    const b = e.target.closest("[data-ck]"); if (!b) return;
+    const s = (L.sel = L.sel || new Set());
+    if (b.checked) s.add(b.dataset.ck); else s.delete(b.dataset.ck);
+    drawBulk(curIds());
+  });
   $("lg-body").addEventListener("click", (e) => {
+    if (e.target.closest(".ck")) return; // チェック欄では編集画面を開かない
     const tr = e.target.closest("[data-vid]");
     if (!tr) return;
     const v = all.find((x) => x.id === tr.dataset.vid);

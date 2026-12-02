@@ -1,23 +1,23 @@
 // マイ帳簿サイト（ログインと、メニューの切り替え）
 import { GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I14";
-import { $, esc, showError } from "./util.js?v=0.2I14";
-import { renderSettings } from "./settings.js?v=0.2I14";
-import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I14";
-import { renderSales } from "./salesbook.js?v=0.2I14";
-import { renderTrial } from "./trial.js?v=0.2I14";
-import { renderLedger } from "./ledger.js?v=0.2I14";
-import { renderBS, renderPL } from "./statements.js?v=0.2I14";
-import { renderCF } from "./cashflow.js?v=0.2I14";
-import { renderAnnual } from "./annual.js?v=0.2I14";
-import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I14";
-import { renderMonthEnd } from "./monthend.js?v=0.2I14";
-import { renderSalary } from "./salary.js?v=0.2I14";
-import { renderHoncho } from "./honcho.js?v=0.2I14";
-import { renderYearly } from "./yearly.js?v=0.2I14";
-import { renderBackupBanner } from "./backup.js?v=0.2I14";
-import "./print.js?v=0.2I14";
+import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I15";
+import { $, esc, showError } from "./util.js?v=0.2I15";
+import { renderSettings } from "./settings.js?v=0.2I15";
+import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I15";
+import { renderSales } from "./salesbook.js?v=0.2I15";
+import { renderTrial } from "./trial.js?v=0.2I15";
+import { renderLedger } from "./ledger.js?v=0.2I15";
+import { renderBS, renderPL } from "./statements.js?v=0.2I15";
+import { renderCF } from "./cashflow.js?v=0.2I15";
+import { renderAnnual } from "./annual.js?v=0.2I15";
+import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I15";
+import { renderMonthEnd } from "./monthend.js?v=0.2I15";
+import { renderSalary } from "./salary.js?v=0.2I15";
+import { renderHoncho } from "./honcho.js?v=0.2I15";
+import { renderYearly } from "./yearly.js?v=0.2I15";
+import { renderBackupBanner } from "./backup.js?v=0.2I15";
+import "./print.js?v=0.2I15";
 
 $("btn-login").addEventListener("click", async () => {
   showError("");

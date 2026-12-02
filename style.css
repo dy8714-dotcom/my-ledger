@@ -498,3 +498,6 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 #view .cp { cursor: copy; border-bottom: 1px dashed #8a97ad; }
 #view .cp:hover { background: #eaf0fb; }
 #view .cp.copied { background: #cdeed6; }
+
+.lgr > div.ck { justify-content: center; padding: 7px 4px; cursor: default; }
+.lgr > div.ck input { width: 17px; height: 17px; cursor: pointer; }
