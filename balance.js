@@ -1,9 +1,9 @@
 // 月末の残高合わせ（手順I11m）：実際の残高を入れると、差額の仕訳（種別：残高合わせ）を作る
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I13b";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I13b";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I13c";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I13c";
 import { doc, getDoc, setDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I13b";
-import { previewTableHtml } from "./entry.js?v=0.2I13b";
+import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I13c";
+import { previewTableHtml } from "./entry.js?v=0.2I13c";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const DEFAULT_NOS = [1, 2, 21, 24];

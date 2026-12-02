@@ -1,22 +1,22 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I13b";
-import { downloadFullBackup } from "./backup.js?v=0.2I13b";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I13b";
-import { printSelectedOnly } from "./print.js?v=0.2I13b";
-import { renderSideBal } from "./sidebal.js?v=0.2I13b";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I13b";
-import { renderRecBanner } from "./recurring.js?v=0.2I13b";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I13b";
-import { askClosedConfirm } from "./monthend.js?v=0.2I13b";
-import { isClosed } from "./state.js?v=0.2I13b";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I13c";
+import { downloadFullBackup } from "./backup.js?v=0.2I13c";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I13c";
+import { printSelectedOnly } from "./print.js?v=0.2I13c";
+import { renderSideBal } from "./sidebal.js?v=0.2I13c";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I13c";
+import { renderRecBanner } from "./recurring.js?v=0.2I13c";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I13c";
+import { askClosedConfirm } from "./monthend.js?v=0.2I13c";
+import { isClosed } from "./state.js?v=0.2I13c";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I13b";
-import { candidates, relevantNos } from "./settle.js?v=0.2I13b";
-import { createCombo } from "./combo.js?v=0.2I13b";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I13b";
+  from "./util.js?v=0.2I13c";
+import { candidates, relevantNos } from "./settle.js?v=0.2I13c";
+import { createCombo } from "./combo.js?v=0.2I13c";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I13c";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I13b";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I13c";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";

@@ -1,9 +1,9 @@
 // 本帳簿（手順J1）：仕訳帳・総勘定元帳・試算表・科目の対応表・償却資産・期首繰越
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I13b";
-import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I13b";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I13c";
+import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I13c";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { EXP_ROWS, DEFAULT_CUSTOM, MAX_CUSTOM, MISC, REV_ROWS, NONE, FIRST_YEAR, DEFAULT_MAP, DEFAULT_OPEN, TREAT, BS_ORDER,
-  customRows, expenseRows, kindOf, treatOf, defaultTreat, deprOfYear, isBizAsset, rowFor, computeYear, ledgerOf, buildEntries } from "./honchocore.js?v=0.2I13b";
+  customRows, expenseRows, kindOf, treatOf, defaultTreat, deprOfYear, isBizAsset, rowFor, computeYear, ledgerOf, buildEntries } from "./honchocore.js?v=0.2I13c";
 
 const SUBS = [["journal", "仕訳帳"], ["ledger", "総勘定元帳"], ["trial", "試算表"], ["map", "科目の対応表"], ["assets", "償却資産"], ["open", "期首繰越"]];
 
@@ -164,7 +164,7 @@ function drawTrial(body, res) {
   const grp = (title, rs) => rs.length ? `<tr class="grp"><td colspan="5">${title}</td></tr>${rs.map(row).join("")}` : "";
   const byOrder = (names) => names.map((n) => res.rows.find((r) => r.name === n)).filter(Boolean);
   const exp = expenseRows(cfg).map((n) => res.rows.find((r) => r.name === n)).filter(Boolean);
-  const assets = byOrder(["売掛金", "工具器具備品", "車両運搬具", "ソフトウェア", "一括償却資産", "事業主貸"]);
+  const assets = byOrder(["売掛金", "その他の預金", "工具器具備品", "車両運搬具", "ソフトウェア", "一括償却資産", "事業主貸"]);
   const liab = byOrder(["未払費用", "事業主借", "元入金"]);
   const rev = REV_ROWS.map((n) => res.rows.find((r) => r.name === n)).filter(Boolean);
   const gapOk = res.gap === 0 && res.totalDr === res.totalCr;
@@ -263,14 +263,15 @@ function drawOpen(body, res) {
   const y = state.hc.year, cfg = state.honcho;
   const manual = !!(cfg.openings || {})[y];
   const o = res.open;
-  const F = [["売掛金", "売掛金（Uber・Rocket Now）"], ["事業主貸", "事業主貸（名古屋の預け金など）"], ["未払費用", "未払費用"], ["元入金", "元入金"]];
-  const gap = (o.売掛金 || 0) + (o.事業主貸 || 0) - (o.未払費用 || 0) - (o.元入金 || 0);
+  const F = [["売掛金", "売掛金（Uber・Rocket Now）"], ["その他の預金", "その他の預金（名古屋）"], ["未払費用", "未払費用"], ["元入金", "元入金"]];
+  const gap = (o.売掛金 || 0) + (o.その他の預金 || 0) - (o.未払費用 || 0) - (o.元入金 || 0);
   body.innerHTML = `<p class="note">${y}年1月1日の残高です。${y === FIRST_YEAR ? "2025年分の決算書（令和7年分）の期末の数字です。" : manual ? "手で入れた数字を使っています。" : "前の年の期末から自動で引き継いでいます。"}</p>
     <section class="panel" style="padding:12px 16px;max-width:560px"><table class="tbl"><tbody>
       ${F.map(([k, n]) => `<tr><td>${n}</td><td class="r"><input data-op="${k}" value="${o[k] || 0}" inputmode="numeric" style="width:120px;text-align:right" ${y === FIRST_YEAR || manual ? "" : "disabled"}></td></tr>`).join("")}
       <tr class="sub"><td>借方 − 貸方</td><td class="r num">${gap === 0 ? "一致 ✓" : yen(gap)}</td></tr></tbody></table>
       ${y === FIRST_YEAR || manual ? `<div class="actions"><button type="button" class="primary" id="hc-opsave">保存する</button></div>` : `<div class="actions"><button type="button" class="sub" id="hc-opmanual">手で入れ直す</button></div>`}
     </section>
+    <p class="note">「その他の預金」は、1月1日に事業主貸へ振り替えて、事業から外します（仕訳帳に出ます）。決算書では、期首が「その他の預金」、期末が0になります。</p>
     <p class="note">元入金 ＝ 前年の元入金 ＋ 所得 ＋ 事業主借 − 事業主貸 で求めます（2025年：24,934 ＋ 339,246 ＋ 520,929 − 863,565 ＝ 21,544）。</p>`;
   const sv = $("hc-opsave");
   if (sv) sv.addEventListener("click", async () => {

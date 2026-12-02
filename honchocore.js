@@ -18,7 +18,7 @@ export const DEFAULT_MAP = {
 };
 
 // 2025年分の決算書（令和7年分）の期末の数字 → 2026年の期首
-export const DEFAULT_OPEN = { 売掛金: 10262, 事業主貸: 19538, 未払費用: 8256, 元入金: 21544 };
+export const DEFAULT_OPEN = { 売掛金: 10262, その他の預金: 19538, 未払費用: 8256, 元入金: 21544 };
 
 export const TREAT = { expense: "取得年に全額経費", depreciate: "税法で償却（定額法）", lump3: "3年均等（一括償却資産）", exclude: "対象外" };
 
@@ -26,7 +26,7 @@ export function customRows(cfg) { return (cfg && cfg.custom) || DEFAULT_CUSTOM; 
 export function expenseRows(cfg) { return [...EXP_ROWS, ...customRows(cfg), MISC]; }
 
 // 本帳簿の科目の性質。debit=借方に残高が出る（資産・事業主貸・費用）、credit=貸方に残高が出る
-const ASSET_NAMES = ["売掛金", "工具器具備品", "車両運搬具", "ソフトウェア", "一括償却資産", "事業主貸"];
+const ASSET_NAMES = ["売掛金", "その他の預金", "工具器具備品", "車両運搬具", "ソフトウェア", "一括償却資産", "事業主貸"];
 const CREDIT_BS = ["未払費用", "事業主借", "元入金"];
 export function kindOf(name, cfg) {
   if (REV_ROWS.includes(name)) return "revenue";
@@ -36,7 +36,7 @@ export function kindOf(name, cfg) {
 }
 export const isBS = (name, cfg) => { const k = kindOf(name, cfg); return k === "asset" || k === "equity"; };
 export const sideOfName = (name, cfg) => { const k = kindOf(name, cfg); return k === "asset" || k === "expense" ? "debit" : "credit"; };
-export const BS_ORDER = ["売掛金", "工具器具備品", "車両運搬具", "ソフトウェア", "一括償却資産", "事業主貸", "未払費用", "事業主借", "元入金"];
+export const BS_ORDER = ["売掛金", "その他の預金", "工具器具備品", "車両運搬具", "ソフトウェア", "一括償却資産", "事業主貸", "未払費用", "事業主借", "元入金"];
 
 const SKIP_KINDS = ["depr", "valuation", "adjust", "closing"];
 
@@ -155,7 +155,12 @@ export function buildEntries(year, vouchers, accountsById, partiesById, assets, 
 export function openingFor(year, ctx, memo = {}) {
   const cfg = ctx.cfg;
   const set = (cfg.openings || {})[year];
-  if (set) return { ...set };
+  if (set) {
+    const o = { ...set };
+    // 以前の版で「事業主貸」に入れていた名古屋の預け金は、決算書どおり「その他の預金」に直す
+    if (year === FIRST_YEAR && o.事業主貸 && !o.その他の預金) { o.その他の預金 = o.事業主貸; delete o.事業主貸; }
+    return o;
+  }
   if (year <= FIRST_YEAR) return { ...DEFAULT_OPEN };
   if (memo[year]) return memo[year];
   const prev = computeYear(year - 1, ctx, memo);
@@ -178,6 +183,12 @@ export function computeYear(year, ctx, memo = {}) {
   const { cfg, vouchers, accountsById, partiesById, assets } = ctx;
   const entries = buildEntries(year, vouchers, accountsById, partiesById, assets, cfg);
   const open = openingFor(year, ctx, memo);
+  // 期首の「その他の預金」は、1月1日に事業主貸へ振り替えて事業から外す（残す場合は設定で keepDeposit）
+  if ((open.その他の預金 || 0) > 0 && !cfg.keepDeposit) {
+    const x = open.その他の預金;
+    entries.unshift({ date: `${year}-01-01`, vid: `open-xfer-${year}`, seq: -1, party: "", kind: "transfer", title: "期首の預金を事業から外す（事業主貸へ振替）",
+      lines: [{ side: "debit", name: "事業主貸", amount: x, memo: "その他の預金" }, { side: "credit", name: "その他の預金", amount: x, memo: "その他の預金" }] });
+  }
   const map = {};
   const get = (name) => map[name] || (map[name] = { name, kind: kindOf(name, cfg), side: sideOfName(name, cfg), open: 0, dr: 0, cr: 0, bal: 0 });
   Object.entries(open).forEach(([n, v]) => { get(n).open = v; });
