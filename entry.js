@@ -1,22 +1,22 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I15";
-import { downloadFullBackup } from "./backup.js?v=0.2I15";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I15";
-import { printSelectedOnly } from "./print.js?v=0.2I15";
-import { renderSideBal } from "./sidebal.js?v=0.2I15";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I15";
-import { renderRecBanner } from "./recurring.js?v=0.2I15";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I15";
-import { askClosedConfirm } from "./monthend.js?v=0.2I15";
-import { isClosed } from "./state.js?v=0.2I15";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I16";
+import { downloadFullBackup } from "./backup.js?v=0.2I16";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I16";
+import { printSelectedOnly } from "./print.js?v=0.2I16";
+import { renderSideBal } from "./sidebal.js?v=0.2I16";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I16";
+import { renderRecBanner } from "./recurring.js?v=0.2I16";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I16";
+import { askClosedConfirm } from "./monthend.js?v=0.2I16";
+import { isClosed } from "./state.js?v=0.2I16";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I15";
-import { candidates, relevantNos } from "./settle.js?v=0.2I15";
-import { createCombo } from "./combo.js?v=0.2I15";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I15";
+  from "./util.js?v=0.2I16";
+import { candidates, relevantNos } from "./settle.js?v=0.2I16";
+import { createCombo } from "./combo.js?v=0.2I16";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I16";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I15";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I16";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -1112,6 +1112,7 @@ export function renderEntry() {
       <button type="button" class="navbtn" id="m-prev" aria-label="前の月度">◀</button>
       <h2 id="m-title"></h2>
       <button type="button" class="navbtn" id="m-next" aria-label="次の月度">▶</button>
+      <select id="m-jump" title="月度を選んで移動" aria-label="月度を選んで移動">${monthOptions()}</select>
       <span class="spacer"></span>
       <button type="button" class="sub" id="m-print" title="この月度の仕訳一覧をA4で印刷（PDFにも保存できます）">この月度を印刷</button>
     </div>
@@ -1141,6 +1142,7 @@ export function renderEntry() {
     </section>`;
   $("m-prev").addEventListener("click", () => changeMonth(-1));
   $("m-next").addEventListener("click", () => changeMonth(1));
+  $("m-jump").addEventListener("change", (e) => { if (e.target.value) gotoMonth(e.target.value); });
   $("m-print").addEventListener("click", () => window.print());
   $("list-q").addEventListener("input", drawList);
   document.querySelectorAll(".listnav").forEach((nav) => {
@@ -1174,9 +1176,27 @@ export function renderEntry() {
   renderDeprBanner($("depr-banner"), async () => { renderEntry(); });
 }
 
-async function changeMonth(delta) {
+// 月度を選んで移動する選択肢（仕訳を始めた月 26.1 から、いまの月度の翌月まで）
+function monthOptions() {
+  const now = new Date(), end = String(now.getFullYear()).slice(2) + "." + (now.getMonth() + 1);
+  const opts = [`<option value="">月度を選ぶ…</option>`];
+  let m = shiftMonth(end, 1), n = 0;
+  while (n++ < 240) {
+    const [yy, mm] = m.split(".");
+    opts.push(`<option value="${m}"${m === state.month ? " selected" : ""}>${2000 + parseInt(yy, 10)}年${mm}月度</option>`);
+    if (m === "26.1") break;
+    m = shiftMonth(m, -1);
+  }
+  return opts.join("");
+}
+async function gotoMonth(m) {
+  const cur = state.month;
+  await changeMonth(0, m);
+  if (!state.month) state.month = cur;
+}
+async function changeMonth(delta, to) {
   sel.clear(); lastSelId = null; // 月をまたいだ選択はしない
-  state.month = shiftMonth(state.month, delta);
+  state.month = to || shiftMonth(state.month, delta);
   state.lastDate = null;
   try {
     await loadVouchers();

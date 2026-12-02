@@ -1,9 +1,9 @@
 // 定期支払（I7a）：☆定額・★変動・◇年払い・◆外貨 の登録と、記帳画面の「未記帳のお知らせ」
-import { state, col, db, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I15";
-import { $, esc, hk, yen, parseAmount, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I15";
-import { doc, setDoc, deleteDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { fromTemplate } from "./patterns.js?v=0.2I15";
-import { offReason, shiftBusiness } from "./holidays.js?v=0.2I15";
+import { state, col, db, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I16";
+import { $, esc, hk, yen, parseAmount, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I16";
+import { doc, setDoc, deleteDoc, writeBatch, serverTimestamp, updateDoc, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { fromTemplate } from "./patterns.js?v=0.2I16";
+import { offReason, shiftBusiness } from "./holidays.js?v=0.2I16";
 
 export const MARKS = ["☆", "★", "◇", "◆"];
 const MARK_NAME = { "☆": "定額・毎月", "★": "金額が変わる・毎月", "◇": "年払い", "◆": "外貨建て・毎月" };
@@ -111,8 +111,10 @@ export function computeEstimate(recs, vouchers, span, todayM) {
 export function monthStatus(recs, month, vouchers, today) {
   return recs.filter((r) => isDue(r, month)).map((r) => {
     const date = dueDate(r, month);
-    const done = isDone(r, vouchers);
-    return { rec: r, date, base: baseDate(r, month), reason: shiftReason(r, month), done, overdue: !done && date < today };
+    // 支払いが翌月にずれたなどで、この月度の仕訳には無いが払い済みのものは、手動で「記帳済み」にできる（rec.paidMonths）
+    const manual = (r.paidMonths || []).includes(month);
+    const done = manual || isDone(r, vouchers);
+    return { rec: r, date, base: baseDate(r, month), reason: shiftReason(r, month), done, manual, overdue: !done && date < today };
   }).sort((a, b) => a.date.localeCompare(b.date));
 }
 
@@ -358,9 +360,20 @@ export function renderRecBanner(el, onDraft) {
     <table class="tbl" style="min-width:0;margin-top:6px"><tbody>${st.map((s, i) => `<tr class="${s.done ? "done" : s.overdue ? "over" : ""}">
       <td class="num">${esc(s.rec.mark || "")}</td><td>${esc(s.rec.name)}</td><td class="num">${md(s.date)}${s.reason ? `<span class="chg">${md(s.base)} ${esc(s.reason)}のため</span>` : ""}</td>
       <td class="amt num">${s.rec.mark === "★" || s.rec.mark === "◆" ? "約" : ""}${yen(s.rec.amount || 0)}</td>
-      <td>${s.done ? "記帳済み ✓" : s.overdue ? `<span class="late-txt">支払日を過ぎています</span>` : "予定"}</td>
+      <td>${s.manual ? "記帳済み ✓（手動）" : s.done ? "記帳済み ✓" : s.overdue ? `<span class="late-txt">支払日を過ぎています</span>` : "予定"}</td>
       <td class="sub2">${esc(s.rec.note || explainRule(s.rec))}</td>
-      <td>${s.done ? "" : `<button type="button" class="sub" data-i="${i}">記帳する</button>`}</td></tr>`).join("")}</tbody></table></details>`;
+      <td>${s.manual ? `<button type="button" class="sub" data-undo="${i}">手動の印を外す</button>` : s.done ? "" : `<button type="button" class="sub" data-i="${i}">記帳する</button>${s.date <= today ? ` <button type="button" class="sub" data-paid="${i}" title="別の月度に記帳した・記帳の必要がないなど、この月度では記帳しないものを済みにします">記帳済み</button>` : ""}`}</td></tr>`).join("")}</tbody></table></details>`;
+  el.querySelectorAll("button[data-paid],button[data-undo]").forEach((b) => b.addEventListener("click", async () => {
+    const s = st[Number(b.dataset.paid ?? b.dataset.undo)], on = b.dataset.paid !== undefined;
+    if (on && !confirm(`「${s.rec.name}」（${md(s.date)}分）を、${state.month}月度では「記帳済み」にします。\n仕訳は作りません。別の月度に記帳した場合などに使います。よろしいですか？`)) return;
+    b.disabled = true;
+    try {
+      await updateDoc(doc(col("recurring"), s.rec.id), { paidMonths: on ? arrayUnion(state.month) : arrayRemove(state.month), updatedAt: serverTimestamp() });
+      const r = (state.recurring || []).find((x) => x.id === s.rec.id);
+      if (r) { const set = new Set(r.paidMonths || []); if (on) set.add(state.month); else set.delete(state.month); r.paidMonths = [...set]; }
+      renderRecBanner(el, onDraft);
+    } catch (err) { b.disabled = false; showError("できませんでした：" + (err.code || err.message)); }
+  }));
   el.querySelectorAll("button[data-i]").forEach((b) => b.addEventListener("click", () => {
     const s = st[Number(b.dataset.i)];
     onDraft({
