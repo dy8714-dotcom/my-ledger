@@ -1,8 +1,8 @@
 // バックアップ（手順G）：全データのJSON、仕訳のCSV
-import { state, col, db, loadAll, loadVouchers, loadAllVouchers } from "./state.js?v=0.2I13f";
-import { $, esc, ymd, showError, openModal, closeModal } from "./util.js?v=0.2I13f";
+import { state, col, db, loadAll, loadVouchers, loadAllVouchers } from "./state.js?v=0.2I14";
+import { $, esc, ymd, showError, openModal, closeModal } from "./util.js?v=0.2I14";
 import { collection, getDocs, getDoc, setDoc, deleteDoc, writeBatch, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { requestToken, saveToDrive, KEEP_FILES } from "./drive.js?v=0.2I13f";
+import { requestToken, saveToDrive, KEEP_FILES } from "./drive.js?v=0.2I14";
 
 export function saveFile(text, filename, mime, bom) {
   const blob = new Blob([(bom ? "﻿" : "") + text], { type: mime });
@@ -26,12 +26,12 @@ function plain(v) {
 
 export async function dumpAll() {
   const out = { app: "my-ledger", format: 1, exportedAt: new Date().toISOString(), uid: state.user.uid };
-  for (const name of ["accounts", "fields", "parties", "vouchers", "assets", "valuations", "closings", "recurring"]) {
+  for (const name of ["accounts", "fields", "parties", "vouchers", "assets", "valuations", "closings", "recurring", "taxYears"]) {
     const snap = await getDocs(col(name));
     out[name] = snap.docs.map((d) => ({ id: d.id, ...plain(d.data()) }));
   }
   out.meta = {};
-  for (const id of ["stats", "searches", "openings", "snapshots", "tickets", "allocRules", "honcho"]) {
+  for (const id of ["stats", "searches", "openings", "snapshots", "tickets", "allocRules", "honcho", "yearlyCfg"]) {
     const s = await getDoc(doc(col("meta"), id));
     if (s.exists()) out.meta[id] = plain(s.data());
   }
@@ -119,7 +119,7 @@ function voucherCsv(list) {
 
 // ---------- Firestore内の控え（I5a） ----------
 // 全データを、Firestoreの中の別の場所（backups）にも保存しておく。1文書は約1MBまでなので、小分けにして入れる
-const COPY_COLLS = ["accounts", "fields", "parties", "vouchers", "assets", "valuations", "closings", "recurring"];
+const COPY_COLLS = ["accounts", "fields", "parties", "vouchers", "assets", "valuations", "closings", "recurring", "taxYears"];
 const PART_BYTES = 500000;
 const KEEP_COPIES = 20;
 const byteLen = (s) => new TextEncoder().encode(s).length;
@@ -215,6 +215,9 @@ export async function restoreCopy(id, onStep) {
     }
   }
   for (const k of Object.keys(data.meta || {})) await setDoc(doc(col("meta"), k), data.meta[k]);
+  // 年次の控えは、戻した仕訳と合うとは限らない。絞り込みは「切」にして、控えは作り直してもらう
+  await setDoc(doc(col("meta"), "yearlyCfg"), { narrow: false, resetAt: Date.now() }, { merge: true });
+  state.yearly = undefined; state.yearlyCfg = undefined;
   onStep && onStep("画面を読み込み直しています…");
   state.allVouchers = null;
   await loadAll();

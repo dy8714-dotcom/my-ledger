@@ -40,6 +40,10 @@ export const state = {
   showHidden: false,
   stats: { accField: {}, fieldParty: {} },
   allVouchers: null,
+  yearly: undefined,
+  yearlyCfg: undefined,
+  narrowInfo: null,
+  loadAllOverride: false,
   assets: [],
   closings: [],
   recurring: [],
@@ -194,8 +198,38 @@ export async function loadVouchers() {
   state.vouchers = await fetchMonthVouchers(state.month);
 }
 
-// 試算表用：全期間の仕訳（画面を開いている間は使い回す）
+// 年次の控え（yearly/{YYYY}）と、絞り込みの設定（meta/yearlyCfg）
+export async function loadYearly() {
+  const snap = await getDocs(col("yearly"));
+  state.yearly = {};
+  snap.docs.forEach((d) => { state.yearly[d.id] = { id: d.id, ...d.data() }; });
+  const c = await getDoc(doc(col("meta"), "yearlyCfg"));
+  state.yearlyCfg = c.exists() ? c.data() : {};
+  return state.yearly;
+}
+
+// 全期間の仕訳を必ず読む（絞り込みの設定に関わらず）
+export async function loadEverything() {
+  return toList(await getDocs(col("vouchers"))).filter((v) => !v.deleted);
+}
+
+// 試算表用の仕訳（画面を開いている間は使い回す）。
+// 絞り込みが「入」で、前々年末の控えが使えるときだけ、前年1月以降＋繰越の仕訳1本にする。それ以外は全期間。
 export async function loadAllVouchers() {
-  if (!state.allVouchers) state.allVouchers = toList(await getDocs(col("vouchers"))).filter((v) => !v.deleted);
+  if (state.allVouchers) return state.allVouchers;
+  if (state.yearlyCfg === undefined) { try { await loadYearly(); } catch (err) { console.error("[年次の控え] 読み込み失敗", err); state.yearly = {}; state.yearlyCfg = {}; } }
+  const cfg = state.yearlyCfg || {};
+  const thisYear = new Date().getFullYear(), base = thisYear - 2;
+  const snap = (state.yearly || {})[base];
+  if (cfg.narrow && !state.loadAllOverride && snap && snap.status === "ok") {
+    const eq = (state.accounts || []).find((a) => a.no === 98);
+    const rows = toList(await getDocs(query(col("vouchers"), where("date", ">=", `${base + 1}-01-01`)))).filter((v) => !v.deleted);
+    const { carryVoucher } = await import("./yearlycore.js?v=0.2I14");
+    state.allVouchers = [carryVoucher(snap, state.accountsById, eq ? eq.id : null), ...rows];
+    state.narrowInfo = { from: base + 1, base };
+  } else {
+    state.allVouchers = await loadEverything();
+    state.narrowInfo = null;
+  }
   return state.allVouchers;
 }
