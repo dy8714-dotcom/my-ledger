@@ -1,10 +1,14 @@
 // 貸借内訳（9章・I8a）：科目の残高と、内訳（取引先ごと・固定資産ごと）の合計を照合する
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I22";
-import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I22";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I23";
+import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I23";
 import { setDoc, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { bsAt } from "./statements.js?v=0.2I22";
-import { openReassign } from "./settle.js?v=0.2I22";
-import { prefillRows, ticketById } from "./tickets.js?v=0.2I22";
+import { bsAt } from "./statements.js?v=0.2I23";
+import { openReassign } from "./settle.js?v=0.2I23";
+import { prefillRows, ticketById } from "./tickets.js?v=0.2I23";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I23";
+import { accruedRows, activeLoans, balanceAfter, endMonth } from "./loancore.js?v=0.2I23";
+import { loadLoans } from "./payments.js?v=0.2I23";
+import { reloadBnpl } from "./bnpl.js?v=0.2I23";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const labelOf = (idx) => `${2000 + Math.floor(idx / 12)}年${(idx % 12) + 1}月`;
@@ -12,7 +16,7 @@ const ymOf = (idx) => `${2000 + Math.floor(idx / 12)}-${String((idx % 12) + 1).p
 const q = (x) => `"${String(x).replace(/"/g, '""')}"`;
 
 // 取引先ごとに内訳を出す科目（番号）
-export const PARTY_NOS = [20, 22, 41, 45];
+export const PARTY_NOS = [20, 22, 40, 41, 45];
 // 月末に内訳を手入力する科目（商品券・ポイント・その他銀行・金融資産）
 export const SNAP_DEFS = [
   { key: "s21", nos: [21], title: (a) => `${a[0].no} ${a[0].name}`, sub: "券の種類ごと・月末に入力", unit: "枚", labelName: "券の名前" },
@@ -58,7 +62,16 @@ export function computeBreakdown(list, accountsById, assets, X, parties, opening
     const opTotal = ops.reduce((s, o) => s + (o.amount || 0), 0);
     ops.forEach((o) => { by[o.partyId] = (by[o.partyId] || 0) + (o.amount || 0); });
     const nameOf = (id) => id.startsWith("via:") ? (((state.bnpl || []).find((b) => b.id === id.slice(4)) || {}).name || "（後払い）") : ((parties || state.parties || []).find((p) => p.id === id) || {}).name || "（削除された取引先）";
-    const rows = Object.keys(by).filter((k) => k && by[k] !== 0).map((k) => ({ label: nameOf(k), amt: by[k] })).sort((p, r) => Math.abs(r.amt) - Math.abs(p.amt));
+    let rows = Object.keys(by).filter((k) => k && by[k] !== 0).map((k) => ({ label: nameOf(k), amt: by[k] })).sort((p, r) => Math.abs(r.amt) - Math.abs(p.amt));
+    // 未払費用・買掛金は、支払いタブと同じ内容（払う先・内容・払う予定の日）で出す。借入金は、支払いタブで登録した借入先ごと
+    // （基準月を決めて内訳を入れ直している間は、これまでどおり基準月からの内訳を出す）
+    if ((no === 40 || no === 41) && baseIdx === null && !ops.length) {
+      const vl = list.filter((v) => idxOf(v.month) <= X);
+      rows = accruedRows(vl, a.id, accrualOpts()).filter((r) => r.status !== "paid").map((r) => ({ label: `${payeeName(r)}｜${r.memo || "（内容なし）"}（発生 ${mdOf(r.date)}／払う予定 ${mdOf(r.due) || "未定"}）`, amt: r.amount - r.paid }));
+    } else if (no === 45 && (state.loans || []).length) {
+      const mk = keyOfIdx(X);
+      rows = activeLoans(state.loans, mk).map((l) => ({ label: `${l.name}（毎月 ${yen(l.monthly)}円／完済 ${endMonth(l) || "なし"}）`, amt: balanceAfter(l, mk) })).filter((r) => r.amt !== 0);
+    }
     const total = rows.reduce((s, r) => s + r.amt, 0);
     const bal = bs.bal[a.id] || 0;
     const noParty = bal - total; // 取引先に振り分けられていない分
@@ -132,7 +145,7 @@ function stOf() {
 export async function renderBreakdown() {
   $("view").innerHTML = `<div class="placeholder">計算しています…</div>`;
   let list;
-  try { list = await loadAllVouchers(); if (!state.assets || !state.assets.length) await loadAssets(); }
+  try { list = await loadAllVouchers(); if (!state.assets || !state.assets.length) await loadAssets(); await loadLoans(); await reloadBnpl(); }
   catch (err) { showError("仕訳の読み込みに失敗しました：" + (err.code || err.message)); return; }
   if (state.tab !== "breakdown") return;
   draw(list);

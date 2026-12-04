@@ -1,22 +1,22 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I22";
-import { downloadFullBackup } from "./backup.js?v=0.2I22";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I22";
-import { printSelectedOnly } from "./print.js?v=0.2I22";
-import { renderSideBal } from "./sidebal.js?v=0.2I22";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I22";
-import { renderRecBanner } from "./recurring.js?v=0.2I22";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I22";
-import { askClosedConfirm } from "./monthend.js?v=0.2I22";
-import { isClosed } from "./state.js?v=0.2I22";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I23";
+import { downloadFullBackup } from "./backup.js?v=0.2I23";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I23";
+import { printSelectedOnly } from "./print.js?v=0.2I23";
+import { renderSideBal } from "./sidebal.js?v=0.2I23";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I23";
+import { renderRecBanner } from "./recurring.js?v=0.2I23";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I23";
+import { askClosedConfirm } from "./monthend.js?v=0.2I23";
+import { isClosed } from "./state.js?v=0.2I23";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I22";
-import { candidates, relevantNos } from "./settle.js?v=0.2I22";
-import { createCombo } from "./combo.js?v=0.2I22";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I22";
+  from "./util.js?v=0.2I23";
+import { candidates, relevantNos } from "./settle.js?v=0.2I23";
+import { createCombo } from "./combo.js?v=0.2I23";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I23";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I22";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I23";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -758,6 +758,24 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     });
   }
 
+  // 未払費用・買掛金を使うとき：どこへ、いつ払う予定かをたずねる。返り値：日付（YYYY-MM-DD）／""＝あとで決める／null＝やめる
+  function askDueDate(date, lines, partyName, anchorEl) {
+    return new Promise((resolve) => {
+      const [yy, mm] = date.split("-").map(Number), t = new Date(yy, mm + 1, 0); // 翌月末
+      const def = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+      const owe = lines.filter((l) => l.side === "credit" && [40, 41].includes((state.accountsById[l.accId] || {}).no));
+      const amt = owe.reduce((x, l) => x + l.amount, 0);
+      const box = document.createElement("div");
+      box.className = "askbox";
+      box.innerHTML = `<p><strong>${esc(owe.map((l) => (state.accountsById[l.accId] || {}).name).join("・"))}（${esc(yen(amt))}円）を使います。</strong>内訳を確認してください。</p>
+        <p class="note">払う先：${esc(partyName || "（取引先なし）")}／内容：${esc((owe[0] && owe[0].memo) || "（摘要なし）")}</p>
+        <label>払う予定の日 <input type="date" id="ad-date" value="${esc(def)}"></label>
+        <div class="actions"><button type="button" class="sub" data-c="no">やめる</button><button type="button" class="sub" data-c="later">あとで決める</button><button type="button" class="primary" data-c="ok">この内容で登録</button></div>`;
+      anchorEl.insertAdjacentElement("afterend", box);
+      box.addEventListener("click", (e) => { const b = e.target.closest("button[data-c]"); if (!b) return; const v = box.querySelector("#ad-date").value; box.remove(); resolve(b.dataset.c === "no" ? null : b.dataset.c === "later" ? "" : v || ""); });
+    });
+  }
+
   function askEmptyConfirm(miss, anchorEl) {
     return new Promise((resolve) => {
       const box = document.createElement("div");
@@ -839,6 +857,16 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
         if (!deprMode) return;
       }
     }
+    // 未払費用・買掛金を使うときは、払う予定の日をたずねる（後払い会社を選んだ分は、会社の締め・支払日から決まる）
+    let dueDate = isEdit && voucher.dueDate ? voucher.dueDate : "";
+    const oweLine = lines.some((l) => l.side === "credit" && [40, 41].includes((state.accountsById[l.accId] || {}).no));
+    if (oweLine && !(!viaWrap.hidden && viaEl.value) && !dueDate) {
+      saveBtn.disabled = true;
+      const r = await askDueDate(date, lines, party.getValue().newName || ((state.partiesById[party.getValue().id] || {}).name || ""), saveBtn.parentElement);
+      saveBtn.disabled = false;
+      if (r === null) return;
+      dueDate = r;
+    }
     saveBtn.disabled = true;
     try {
       let partyId = pv.id || "";
@@ -864,6 +892,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
         fieldId: fv, partyId, mark: markEl.value, lines,
         updatedAt: serverTimestamp()
       };
+      if (dueDate && oweLine) data.dueDate = dueDate; else if (isEdit && voucher.dueDate) data.dueDate = deleteField();
       if (!isEdit && draftRecId) data.recId = draftRecId;
       if (!meWrap.hidden) { if (meEl.checked) data.kind = "monthend"; else if (isEdit && voucher.kind === "monthend") data.kind = deleteField(); }
       if (!viaWrap.hidden && viaEl.value) data.payVia = viaEl.value; else if (isEdit && voucher.payVia && voucher.kind !== "bnpl") data.payVia = deleteField();
