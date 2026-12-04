@@ -1,12 +1,15 @@
 // 支払い関係タブ：借入金（返済表・シミュレーション）／未払費用／買掛金
 // 借入は meta/loans = { items:[{id,name,accId,monthly,count,principal,startMonth,deduct,overrides,note}] }。利息は扱わない
-import { state, col, db, loadAllVouchers, fetchMonthVouchers } from "./state.js?v=0.2I23";
-import { $, esc, yen, ymd, hk, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I23";
+import { state, col, db, loadAllVouchers, fetchMonthVouchers } from "./state.js?v=0.2I24";
+import { $, esc, yen, ymd, hk, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I24";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { mIdx, mKey } from "./monthorder.js?v=0.2I23";
-import { loanPrincipal, loanSchedule, balanceAfter, endMonth, activeLoans, loanRows, simulate, accruedRows, liabilityBalance } from "./loancore.js?v=0.2I23";
-import { reloadBnpl } from "./bnpl.js?v=0.2I23";
-import { accrualOpts, payeeName } from "./accrual.js?v=0.2I23";
+import { mIdx, mKey } from "./monthorder.js?v=0.2I24";
+import { loanPrincipal, loanSchedule, balanceAfter, endMonth, activeLoans, loanRows, simulate, accruedRows, liabilityBalance } from "./loancore.js?v=0.2I24";
+import { reloadBnpl } from "./bnpl.js?v=0.2I24";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I24";
+import { loanItems, accruedItems, dueState, buildPayLines, addDays } from "./paycore.js?v=0.2I24";
+import { isClosed } from "./state.js?v=0.2I24";
+import { updateDoc, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { writeBatch } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 let PT = "loan", ALL = false, PAID = false;
@@ -22,13 +25,30 @@ export async function loadLoans(force) {
 }
 async function saveLoans(items) { await setDoc(doc(col("meta"), "loans"), { items, updatedAt: serverTimestamp() }); state.loans = items; }
 
-const tabs = () => `<div class="subtabs"><button type="button" data-pt="loan" class="${PT === "loan" ? "active" : ""}">借入金</button><button type="button" data-pt="accrued" class="${PT === "accrued" ? "active" : ""}">未払費用</button><button type="button" data-pt="payable" class="${PT === "payable" ? "active" : ""}">買掛金</button></div>`;
+const tabs = () => `<div class="actions" style="justify-content:flex-start"><button type="button" class="primary" id="pay-bulk">まとめて支払う</button></div><div id="pay-warn"></div><div class="subtabs"><button type="button" data-pt="loan" class="${PT === "loan" ? "active" : ""}">借入金</button><button type="button" data-pt="accrued" class="${PT === "accrued" ? "active" : ""}">未払費用</button><button type="button" data-pt="payable" class="${PT === "payable" ? "active" : ""}">買掛金</button></div>`;
+
+export function openPayments(tab) { PT = tab || PT; const b = document.querySelector('#nav [data-tab="payments"]'); if (b) b.click(); }
+
+// 3日以内に払うもの、期限を過ぎたもの、期限が入っていないものの注意（支払いページの上に出す）
+async function warnHtml() {
+  const today = ymd(new Date()), now = monthOf(today);
+  const all = await loadAllVouchers(), opts = accrualOpts();
+  const ls = loanItems(state.loans || [], all, now, today).filter((x) => !x.paid && dueState(x.due, today) !== "ok");
+  const ac = accruedItems(all, accByNo(41).id, "accrued", opts, payeeName).filter((x) => !x.payVia);
+  const pa = accruedItems(all, accByNo(40).id, "payable", opts, payeeName).filter((x) => !x.payVia && x.due);
+  const hit = [...ls, ...ac, ...pa].map((x) => ({ x, st: dueState(x.due, today) })).filter((o) => o.st !== "ok");
+  if (!hit.length) return "";
+  const lab = { over: "期限を過ぎています", soon: "もうすぐ（3日以内）", none: "期限が入っていません" };
+  return `<div class="askbox"><p><strong>⚠ 支払いの注意</strong></p><ul>${hit.map((o) => `<li>${esc(lab[o.st])}：${esc(o.x.label)} ${yen(o.x.amount)}円${o.x.due ? "（" + esc(mdOf(o.x.due)) + "）" : ""}</li>`).join("")}</ul></div>`;
+}
 
 export async function renderPayments() {
   const host = $("view");
   host.innerHTML = `${tabs()}<div id="pay-body"><p class="note">読み込み中…</p></div>`;
   host.querySelectorAll("button[data-pt]").forEach((b) => b.addEventListener("click", () => { PT = b.dataset.pt; renderPayments(); }));
-  try { await loadLoans(); } catch (err) { $("pay-body").innerHTML = ""; showError("読み込めませんでした：" + (err.code || err.message)); return; }
+  try { await loadLoans(); await reloadBnpl(); } catch (err) { $("pay-body").innerHTML = ""; showError("読み込めませんでした：" + (err.code || err.message)); return; }
+  $("pay-bulk").addEventListener("click", () => bulkPay(null, () => renderPayments()));
+  warnHtml().then((h) => { const w = $("pay-warn"); if (w) w.innerHTML = h; }).catch((e) => console.error(e));
   if (PT === "loan") return renderLoans($("pay-body"));
   return renderAccrued($("pay-body"), PT === "accrued" ? 41 : 40);
 }
@@ -48,6 +68,8 @@ function renderLoans(body) {
       <div class="gcard"><span class="note">今月（${esc(now)}）の返済額</span><strong>${yen(thisPay)}円</strong></div>
       <div class="gcard"><span class="note">完済の見込み</span><strong>${last ? esc(last) : "—"}</strong></div>
       <div class="gcard"><span class="note">今年の返済額（予定）</span><strong>${yen(yearPay)}円</strong></div></div>
+    <h3><span class="bar"></span>今月の返済（払ったら「払済」になります）</h3>
+    <div id="ln-due"><p class="note">読み込み中…</p></div>
     <h3><span class="bar"></span>借入先ごと</h3>
     <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>借入先</th><th>科目</th><th class="amt">残高</th><th class="amt">毎月</th><th class="amt">年利</th><th class="amt">残回数</th><th>完済</th><th>給与から引く</th><th></th></tr></thead><tbody>
     ${act.map((l) => { const sc = loanSchedule(l), left = sc.filter((r) => mIdx(r.month) >= mIdx(now)).length;
@@ -59,6 +81,16 @@ function renderLoans(body) {
     <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>月</th>${act.map((l) => `<th class="amt">${esc(l.name)}</th>`).join("")}<th class="amt">月合計</th><th class="amt">うち利息</th><th class="amt">残高</th></tr></thead><tbody>
     ${rows.map((r) => `<tr${r.month === now ? ' class="touched"' : ""}><td>${esc(r.month)}</td>${act.map((l) => `<td class="amt">${r.pays[l.id] ? yen(r.pays[l.id]) : `<span class="muted">0</span>`}</td>`).join("")}<td class="amt">${yen(r.total)}</td><td class="amt">${r.interest ? yen(r.interest) : `<span class="muted">0</span>`}</td><td class="amt">${yen(r.balance)}</td></tr>`).join("")}</tbody></table></div>
     <div class="actions" style="justify-content:flex-start"><button type="button" class="sub" id="ln-all">${ALL ? "12か月だけ表示" : "完済まで全部表示"}</button></div></section>`;
+  loadAllVouchers().then((all) => {
+    const today = ymd(new Date()), items = loanItems(loans, all, now, today), host = $("ln-due");
+    if (!host) return;
+    const st = { over: `<span class="chip late">期限を過ぎています</span>`, soon: `<span class="chip">もうすぐ</span>`, ok: "", none: "" };
+    host.innerHTML = `<div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>借入先</th><th>月</th><th class="amt">返済額</th><th class="amt">うち利息</th><th>払う日</th><th>状態</th><th></th></tr></thead><tbody>
+      ${items.map((x) => `<tr><td>${esc(x.name)}</td><td>${esc(x.month)}</td><td class="amt">${yen(x.amount)}</td><td class="amt">${x.interest ? yen(x.interest) : `<span class="muted">0</span>`}</td><td>${esc(mdOf(x.due))}</td><td>${x.paid ? `<span class="chip biz">払済 ${esc(mdOf(x.paidDate))}</span>` : st[dueState(x.due, today)] || `<span class="chip late">未払い</span>`}</td><td>${x.paid ? "" : `<button type="button" class="sub" data-pay1="${esc(x.key)}">支払う</button>`}</td></tr>`).join("") || `<tr><td colspan="7" class="note">今月の返済はありません。</td></tr>`}</tbody></table></div>
+      <div class="actions" style="justify-content:flex-start"><button type="button" class="primary" id="ln-bulk">まとめて支払う</button></div>`;
+    $("ln-bulk").addEventListener("click", () => bulkPay("loan", () => renderPayments()));
+    host.querySelectorAll("button[data-pay1]").forEach((b) => b.addEventListener("click", () => bulkPay(null, () => renderPayments(), (it) => it.key === b.dataset.pay1)));
+  }).catch((e) => console.error(e));
   $("ln-all").addEventListener("click", () => { ALL = !ALL; renderLoans(body); });
   $("ln-add").addEventListener("click", () => loanForm(null, body));
   $("ln-sim").addEventListener("click", () => simForm(body));
@@ -92,6 +124,7 @@ function loanForm(l, body, isNew) {
       <label>最初の返済の月（例：26.12）<input type="text" id="lf-st" value="${esc(e.startMonth)}"></label>
       <label>年利（％。利息なしは空）<input type="text" inputmode="decimal" id="lf-rate" value="${esc(e.rate || "")}" placeholder="例：3.5"></label>
       <label>最初の月だけの額（任意）<input type="text" inputmode="numeric" id="lf-fp" value="${esc(e.firstPay || "")}" placeholder="例：50000"></label>
+      <label>毎月の支払日（日。空なら月末）<input type="text" inputmode="numeric" id="lf-pd" value="${esc(e.payDay || "")}" placeholder="例：25"></label>
     </div>
     <p class="note">返済額は元本と利息の合計です。最後の月は、残りだけを払う形になります。「最初だけ多く」「最後に残りをまとめて」などは、最初の月だけの額・月ごとに変える額で表せます。</p>
     <label><input type="checkbox" id="lf-dd"${e.deduct ? " checked" : ""}> 給与から引く（給与シミュレーションに入れる）</label>
@@ -111,7 +144,7 @@ function loanForm(l, body, isNew) {
     if (!/^\d{2}\.\d{1,2}$/.test(st) || +st.split(".")[1] < 1 || +st.split(".")[1] > 12) return msg("最初の返済の月は「26.12」の形で入れてください。");
     if (ov.error) return msg(ov.error);
     const rate = Number($("lf-rate").value.replace(/[^0-9.]/g, "")) || 0, fp = num("lf-fp");
-    const item = { id: e.id, name, accId: $("lf-acc").value, monthly: mo, count: cnt || "", principal: pr || "", rate: rate || "", firstPay: fp || "", startMonth: st, deduct: $("lf-dd").checked, overrides: ov.o, note: $("lf-note").value.trim() };
+    const item = { id: e.id, name, accId: $("lf-acc").value, monthly: mo, count: cnt || "", principal: pr || "", rate: rate || "", firstPay: fp || "", payDay: Math.min(31, num("lf-pd")) || "", trackFrom: e.trackFrom || (mIdx(st) > mIdx(monthOf(ymd(new Date()))) ? st : monthOf(ymd(new Date()))), startMonth: st, deduct: $("lf-dd").checked, overrides: ov.o, note: $("lf-note").value.trim() };
     const items = edit ? (state.loans || []).map((x) => (x.id === e.id ? item : x)) : [...(state.loans || []), item];
     try { await saveLoans(items); closeModal(); renderLoans(body); } catch (err) { msg("保存できませんでした：" + (err.code || err.message)); }
   });
@@ -160,14 +193,18 @@ async function renderAccrued(body, no) {
   const rest = rows.reduce((s, r) => s + r.amount - r.paid, 0), book = liabilityBalance(all, acc.id);
   const md = (d) => (d ? d.slice(2).replace(/-/g, "/") : "");
   const label = { unpaid: `<span class="chip late">未払い</span>`, partial: `<span class="chip">一部払い</span>`, paid: `<span class="chip biz">支払済み</span>` };
+  const today = ymd(new Date()), dueLab = { over: `<span class="chip late">期限を過ぎています</span>`, soon: `<span class="chip">もうすぐ</span>`, none: `<span class="note">期限未設定</span>` };
   const partyOf = (r) => (r.partyId ? ((state.partiesById || {})[r.partyId] || {}).name || "" : "");
   body.innerHTML = `<section class="panel"><div class="gcards"><div class="gcard"><span class="note">${esc(hk(acc.name))}の残り</span><strong>${yen(rest)}円</strong></div><div class="gcard"><span class="note">未払いの件数</span><strong>${rows.filter((r) => r.status !== "paid").length}件</strong></div></div>
     ${rest === book ? `<p class="ok">✓ 帳簿の${esc(hk(acc.name))}の残高（${yen(book)}円）と、この表の残りが一致しています。貸借内訳タブにも同じ内容が出ます。</p>` : `<p class="ng">⚠ 帳簿の残高は ${yen(book)}円ですが、この表の残りは ${yen(rest)}円です（差 ${yen(book - rest)}円）。支払いの記録が不足している可能性があります。</p>`}
-    <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>払う先</th><th>どこからの分</th><th>内容</th><th class="amt">金額</th><th>発生した日</th><th>払う予定の日</th><th>支払った日</th><th class="amt">残り</th><th>状態</th></tr></thead><tbody>
-    ${shown.map((r) => `<tr><td>${esc(payeeName(r))}</td><td>${esc(r.payVia ? partyOf(r) : "")}</td><td>${esc(r.memo)}</td><td class="amt">${yen(r.amount)}</td><td>${esc(md(r.date))}</td><td>${esc(md(r.due))}</td><td>${r.paidDates.length ? esc(r.paidDates.map(md).join("、")) : ""}</td><td class="amt">${yen(r.amount - r.paid)}</td><td>${label[r.status]}</td></tr>`).join("") || `<tr><td colspan="9" class="note">${PAID ? "記録がありません。" : "未払いはありません。"}</td></tr>`}</tbody></table></div>
-    <div class="actions" style="justify-content:flex-start;flex-wrap:wrap"><button type="button" class="sub" id="ac-all">${PAID ? "未払いだけ表示" : "支払済みも表示"}</button>${rest > 0 ? `<button type="button" class="sub" id="ac-clear">残り（${yen(rest)}円）を、まとめて消す</button>` : ""}</div>
+    <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>払う先</th><th>どこからの分</th><th>内容</th><th class="amt">金額</th><th>発生した日</th><th>払う予定の日</th><th>支払った日</th><th class="amt">残り</th><th>状態</th><th></th></tr></thead><tbody>
+    ${shown.map((r) => `<tr><td>${esc(payeeName(r))}</td><td>${esc(r.payVia ? partyOf(r) : "")}</td><td>${esc(r.memo)}</td><td class="amt">${yen(r.amount)}</td><td>${esc(md(r.date))}</td><td>${esc(md(r.due))}</td><td>${r.paidDates.length ? esc(r.paidDates.map(md).join("、")) : ""}</td><td class="amt">${yen(r.amount - r.paid)}</td><td>${label[r.status]}${r.status !== "paid" ? " " + (dueLab[dueState(r.due, today)] || "") : ""}</td><td>${r.status !== "paid" ? `<button type="button" class="sub" data-pay1="${esc(r.vid)}|${esc(r.amount)}|${esc(r.memo)}">支払う</button> <button type="button" class="sub" data-due="${esc(r.vid)}">期限</button>` : ""}</td></tr>`).join("") || `<tr><td colspan="10" class="note">${PAID ? "記録がありません。" : "未払いはありません。"}</td></tr>`}</tbody></table></div>
+    <div class="actions" style="justify-content:flex-start;flex-wrap:wrap"><button type="button" class="primary" id="ac-bulk">まとめて支払う</button><button type="button" class="sub" id="ac-all">${PAID ? "未払いだけ表示" : "支払済みも表示"}</button>${rest > 0 ? `<button type="button" class="sub" id="ac-clear">残り（${yen(rest)}円）を、まとめて消す</button>` : ""}</div>
     <p class="note">帳簿の仕訳から、発生（貸方）と支払い（借方）を結び付けています。まず払う先（後払い会社、なければ取引先）ごとに古い順で消し込み、払う先が合わなかった支払いは、残っている古い発生から消し込みます。記帳のとき、${no === 40 ? "買掛金" : "未払費用"}を使うと、払う予定の日をたずねます。</p></section>`;
   $("ac-all").addEventListener("click", () => { PAID = !PAID; renderAccrued(body, no); });
+  $("ac-bulk").addEventListener("click", () => bulkPay(no === 40 ? "payable" : "accrued", () => renderPayments()));
+  body.querySelectorAll("button[data-pay1]").forEach((b) => b.addEventListener("click", () => { const [vid, amt, memo] = b.dataset.pay1.split("|"); bulkPay(null, () => renderPayments(), (it) => it.vid === vid && it.memo === memo && it.kind === (no === 40 ? "payable" : "accrued")); }));
+  body.querySelectorAll("button[data-due]").forEach((b) => b.addEventListener("click", () => dueForm(b.dataset.due, rows, body, no)));
   const clr = $("ac-clear");
   if (clr) clr.addEventListener("click", () => clearForm(acc, rest, body, no));
 }
@@ -199,5 +236,73 @@ function clearForm(acc, amount, body, no) {
       state.allVouchers = null;
       closeModal(); renderAccrued(body, no);
     } catch (err) { $("cl-msg").textContent = "作れませんでした：" + (err.code || err.message); }
+  });
+}
+
+// 期限（払う予定の日）を、仕訳に入れる
+function dueForm(vid, rows, body, no) {
+  const r = rows.find((x) => x.vid === vid) || {};
+  openModal(`<div class="dialog" role="dialog" aria-modal="true"><h2>払う予定の日を入れる</h2>
+    <p>${esc(payeeName(r))}｜${esc(r.memo || "")}（${yen(r.amount)}円）</p>
+    <label>払う予定の日<input type="date" id="du-d" value="${esc(r.due || "")}"></label>
+    <p class="note">空にすると「期限未設定」に戻ります。</p><p id="du-msg" class="note"></p>
+    <div class="actions"><button type="button" class="sub" id="du-x">やめる</button><button type="button" class="primary" id="du-ok">保存</button></div></div>`);
+  $("du-x").addEventListener("click", closeModal);
+  $("du-ok").addEventListener("click", async () => {
+    const d = $("du-d").value;
+    try { await updateDoc(doc(col("vouchers"), vid), { dueDate: d || deleteField(), updatedAt: serverTimestamp() }); state.allVouchers = null; closeModal(); renderAccrued(body, no); }
+    catch (err) { $("du-msg").textContent = "保存できませんでした：" + (err.code || err.message); }
+  });
+}
+
+// まとめて支払う：選んだ借入の返済・未払費用・買掛金を、1枚の複合仕訳にする（貸方＝払う口座の合計）
+const PAYACC_KEY = "my-ledger-payacc";
+export async function bulkPay(kind, onDone, pre) {
+  let all;
+  try { all = await loadAllVouchers(); await loadLoans(); await reloadBnpl(); } catch (err) { showError("読み込めませんでした：" + (err.code || err.message)); return; }
+  const today = ymd(new Date()), now = monthOf(today), end = ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0));
+  const opts = accrualOpts();
+  const items = [
+    ...loanItems(state.loans || [], all, now, today).filter((x) => !x.paid),
+    ...accruedItems(all, accByNo(41).id, "accrued", opts, payeeName).filter((x) => !x.payVia),
+    ...accruedItems(all, accByNo(40).id, "payable", opts, payeeName).filter((x) => !x.payVia)
+  ];
+  const isOn = (it) => (pre ? pre(it) : (!kind || it.kind === kind) && (it.due ? it.due <= end : it.kind === "accrued" && kind === "accrued"));
+  const cashes = state.accounts.filter((a) => a.kind === "asset" && a.category === "現金・預金" && !a.hidden);
+  let saved = ""; try { saved = localStorage.getItem(PAYACC_KEY) || ""; } catch (e) { /* なし */ }
+  const names = { loan: "借入金の返済", accrued: "未払費用", payable: "買掛金" };
+  const group = (k) => { const g = items.filter((x) => x.kind === k); return g.length ? `<h4>${names[k]}</h4>${g.map((x) => `<label style="display:flex;gap:8px;align-items:baseline"><input type="checkbox" data-k="${esc(x.key)}"${isOn(x) ? " checked" : ""}><span style="flex:1">${esc(x.label)}${x.interest ? `（うち利息 ${yen(x.interest)}円）` : ""}</span><span class="note">${x.due ? esc(mdOf(x.due)) : "期限未設定"}</span><strong>${yen(x.amount)}円</strong></label>`).join("")}` : ""; };
+  openModal(`<div class="dialog wide" role="dialog" aria-modal="true"><h2>まとめて支払う</h2>
+    ${items.length ? group("loan") + group("accrued") + group("payable") : `<p class="note">支払うものはありません。</p>`}
+    <div class="fgrid"><label>支払う日<input type="date" id="bp-date" value="${esc(today)}"></label>
+      <label>払う口座<select id="bp-acc">${cashes.map((a) => `<option value="${esc(a.id)}"${a.id === saved ? " selected" : ""}>${a.no} ${esc(hk(a.name))}</option>`).join("")}</select></label></div>
+    <p>合計 <strong id="bp-total">0</strong>円（貸方に1行で入ります）</p>
+    <p class="note" id="bp-prev"></p><p id="bp-msg" class="note"></p>
+    <div class="actions"><button type="button" class="sub" id="bp-x">やめる</button><button type="button" class="primary" id="bp-ok">仕訳を保存して払済にする</button></div></div>`);
+  const sel = () => items.filter((x) => document.querySelector(`input[data-k="${CSS.escape(x.key)}"]`) && document.querySelector(`input[data-k="${CSS.escape(x.key)}"]`).checked);
+  const upd = () => { const s = sel(); $("bp-total").textContent = yen(s.reduce((t, x) => t + x.amount, 0)); $("bp-prev").textContent = s.length ? `借方：${s.map((x) => x.label.split("｜")[0].replace(/ の返済.*/, "")).join("、")}　／　貸方：払う口座 合計` : ""; };
+  document.querySelectorAll("input[data-k]").forEach((c) => c.addEventListener("change", upd));
+  upd();
+  $("bp-x").addEventListener("click", closeModal);
+  $("bp-ok").addEventListener("click", async () => {
+    const s = sel(), msg = (t) => { $("bp-msg").textContent = t; }, date = $("bp-date").value, cid = $("bp-acc").value;
+    if (!s.length) return msg("支払うものを選んでください。");
+    if (!date) return msg("支払う日を入れてください。");
+    if (!cid) return msg("払う口座を選んでください。");
+    const month = monthOf(date);
+    if (isClosed(month)) return msg(`${month}月度は締め済みです。日付を変えるか、月次締めを解除してください。`);
+    const ia = accByNo(79);
+    if (s.some((x) => x.interest > 0) && !ia) return msg("支払利息の科目が見つかりません。");
+    try {
+      const list = await fetchMonthVouchers(month);
+      const seq = list.reduce((m, v) => Math.max(m, v.seq || 0), 0) + 1;
+      const id = "v_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+      const { lines, payLinks } = buildPayLines(s, cid, ia && ia.id);
+      const data = { month, seq, date, entryDate: ymd(new Date()), late: false, fieldId: "", partyId: "", mark: "", lines, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+      if (payLinks.length) data.payLinks = payLinks;
+      const b = writeBatch(db); b.set(doc(col("vouchers"), id), data); await b.commit();
+      try { localStorage.setItem(PAYACC_KEY, cid); } catch (e) { /* 保存できなくても続ける */ }
+      state.allVouchers = null; closeModal(); if (onDone) onDone();
+    } catch (err) { msg("保存できませんでした：" + (err.code || err.message)); }
   });
 }

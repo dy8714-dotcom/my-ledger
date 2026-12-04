@@ -1,8 +1,8 @@
 // バックアップ（手順G）：全データのJSON、仕訳のCSV
-import { state, col, db, loadAll, loadVouchers, loadAllVouchers } from "./state.js?v=0.2I23";
-import { $, esc, ymd, showError, openModal, closeModal } from "./util.js?v=0.2I23";
+import { state, col, db, loadAll, loadVouchers, loadAllVouchers } from "./state.js?v=0.2I24";
+import { $, esc, ymd, showError, openModal, closeModal } from "./util.js?v=0.2I24";
 import { collection, getDocs, getDoc, setDoc, deleteDoc, writeBatch, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { requestToken, saveToDrive, KEEP_FILES } from "./drive.js?v=0.2I23";
+import { requestToken, saveToDrive, KEEP_FILES } from "./drive.js?v=0.2I24";
 
 export function saveFile(text, filename, mime, bom) {
   const blob = new Blob([(bom ? "﻿" : "") + text], { type: mime });

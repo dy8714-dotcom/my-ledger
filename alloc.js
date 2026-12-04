@@ -1,8 +1,8 @@
 // 按分（手順I12b）：生活の経費のうち事業にあたる分を、科目×月で1件の仕訳（種別：按分）にして移す
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadAllocRules, loadParties, isClosed } from "./state.js?v=0.2I23";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, openModal, closeModal, showError } from "./util.js?v=0.2I23";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadAllocRules, loadParties, isClosed } from "./state.js?v=0.2I24";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, openModal, closeModal, showError } from "./util.js?v=0.2I24";
 import { doc, setDoc, updateDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { previewTableHtml } from "./entry.js?v=0.2I23";
+import { previewTableHtml } from "./entry.js?v=0.2I24";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const ALLOC_CANDIDATES = [71, 56, 68]; // 通信費・車両費・ソフト・AI利用料

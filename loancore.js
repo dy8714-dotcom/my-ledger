@@ -1,5 +1,5 @@
 // 借入金・未払費用の計算（画面に依存しない部分）。利息は扱わない（返済額の合計＝借りた額）
-import { mIdx, mKey } from "./monthorder.js?v=0.2I23";
+import { mIdx, mKey } from "./monthorder.js?v=0.2I24";
 
 const rateOf = (l) => Number(l.rate) || 0; // 年利（%）。0なら利息なし
 // 借入額（残高）。入っていなければ、年利0は「毎月×回数」、年利ありは毎月の額と回数から現在価値で出す
@@ -70,20 +70,27 @@ export function simulate({ principal, monthly, count, start, rate, firstPay }) {
 export function accruedRows(vouchers, accId, opts = {}) {
   const keyOf = opts.keyOf || ((v) => v.partyId || ""), dueOf = opts.dueOf || ((v) => v.dueDate || "");
   const ev = [];
-  vouchers.filter((v) => !v.deleted).forEach((v) => v.lines.forEach((l) => { if (l.accId === accId) ev.push({ side: l.side, amount: l.amount || 0, date: v.date, month: v.month, key: keyOf(v), partyId: v.partyId || "", payVia: v.payVia || "", memo: l.memo || "", vid: v.id, seq: v.seq, due: dueOf(v) }); }));
+  vouchers.filter((v) => !v.deleted).forEach((v) => v.lines.forEach((l) => { if (l.accId === accId) ev.push({ side: l.side, amount: l.amount || 0, date: v.date, month: v.month, key: keyOf(v), partyId: v.partyId || "", payVia: v.payVia || "", memo: l.memo || "", vid: v.id, seq: v.seq, due: dueOf(v), settle: l.settle || "" }); }));
   const byDate = (a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
   const keys = [...new Set(ev.map((e) => e.key))];
-  const occ = [], spare = [];
-  keys.forEach((k) => {
-    const mine = ev.filter((e) => e.key === k).sort(byDate);
-    const os = mine.filter((e) => e.side === "credit").map((e) => ({ ...e, paid: 0, paidDates: [], viaOther: false }));
-    mine.filter((e) => e.side === "debit").forEach((p) => {
-      let left = p.amount;
-      for (const o of os) { if (left <= 0) break; const room = o.amount - o.paid; if (room <= 0) continue; const t = Math.min(room, left); o.paid += t; left -= t; if (!o.paidDates.includes(p.date)) o.paidDates.push(p.date); }
-      if (left > 0) spare.push({ date: p.date, amount: left });
-    });
-    occ.push(...os);
+  const occ = ev.filter((e) => e.side === "credit").map((e) => ({ ...e, paid: 0, paidDates: [], viaOther: false }));
+  const spare = [], rest = [];
+  const apply = (list, p, left) => {
+    for (const o of list) { if (left <= 0) break; const room = o.amount - o.paid; if (room <= 0) continue; const t = Math.min(room, left); o.paid += t; left -= t; if (!o.paidDates.includes(p.date)) o.paidDates.push(p.date); }
+    return left;
+  };
+  // 0) 支払いの行が「この発生を消す」と指定しているもの（まとめて支払うで作った仕訳）を先に消し込む
+  ev.filter((e) => e.side === "debit").forEach((p) => {
+    let left = p.amount;
+    if (p.settle) left = apply(occ.filter((o) => o.vid === p.settle), p, left);
+    if (left > 0) rest.push({ ...p, amount: left });
   });
+  // 1) 払う先ごとに、古い発生から順に消し込む
+  keys.forEach((k) => {
+    const mine = occ.filter((o) => o.key === k).sort(byDate);
+    rest.filter((p) => p.key === k).sort(byDate).forEach((p) => { const left = apply(mine, p, p.amount); if (left > 0) spare.push({ date: p.date, amount: left }); });
+  });
+  // 2) 払う先が合わずに余った支払いは、残っている発生を古い順に消し込む
   spare.sort(byDate).forEach((p) => {
     let left = p.amount;
     for (const o of occ.slice().sort(byDate)) { if (left <= 0) break; const room = o.amount - o.paid; if (room <= 0) continue; const t = Math.min(room, left); o.paid += t; left -= t; o.viaOther = true; if (!o.paidDates.includes(p.date)) o.paidDates.push(p.date); }
