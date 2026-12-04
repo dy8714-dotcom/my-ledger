@@ -1,12 +1,12 @@
 // 給与シミュレーション（給与タブの中）：手取り → 給与から引く額 → 家族に渡す額。仕訳は作らず、画面に数字を出すだけ
 // 保存先 meta/salarySim = { months:{ "2026-12":{vals,recover,exVals} }, extras:[{id,name,amount}], useLoans }
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I24";
-import { $, esc, yen, ymd, openModal, closeModal, showError } from "./util.js?v=0.2I24";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I25";
+import { $, esc, yen, ymd, openModal, closeModal, showError } from "./util.js?v=0.2I25";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I24";
-import { loadLoans } from "./payments.js?v=0.2I24";
-import { deductForMonth } from "./loancore.js?v=0.2I24";
-import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I24";
+import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I25";
+import { loadLoans } from "./payments.js?v=0.2I25";
+import { deductForMonth } from "./loancore.js?v=0.2I25";
+import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I25";
 
 let YM = "";
 const rid = () => "ex_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
@@ -43,6 +43,7 @@ export async function renderSalarySim(host) {
       <input type="month" id="sm-ym" value="${esc(YM)}">
       <button type="button" class="sub" id="sm-copy">前月の数字を写す</button>
       <button type="button" class="sub" id="sm-cfg">「給与から引く額」の設定</button></div>
+    ${saved && saved.actual ? `<p class="ok">✓ ${esc(saved.date || "")}に記帳した、実際の給与の数字です（この画面で直すと「シミュレーション」の数字になります）</p>` : saved ? "" : lastSaved(sim.months, YM) ? `<p class="note">前に保存した月の数字を、初期値として出しています。直すと自動で保存されます。</p>` : ""}
     <div class="gcards">
       <div class="gcard"><h4>支給</h4>${items.filter((i) => i.group === "pay").map(row).join("")}
         <div class="simrow"><span>仮払交通費の回収（先月末の残高）</span><input type="text" inputmode="numeric" id="sm-rec" value="${esc(W.recover)}"></div>
@@ -61,15 +62,23 @@ export async function renderSalarySim(host) {
     <p class="note">手取りから「給与から引く額」を引いた残りを、全額家族に渡す前提です。画面に数字を出すだけで、仕訳は作りません。借入の返済は、支払い関係タブで「給与から引く」にチェックした借入の${pm}月分が自動で入ります。</p>
     <p id="sm-msg" class="note"></p>
     <div class="actions" style="justify-content:flex-start"><button type="button" class="primary" id="sm-save">この月の数字を保存</button><button type="button" class="sub" id="sm-apply">給与の入力欄に写す</button></div></section>`;
+  let tmr = null;
+  const auto = () => {
+    clearTimeout(tmr);
+    tmr = setTimeout(async () => {
+      sim.months[YM] = { vals: W.vals, recover: W.recover, exVals: W.exVals };
+      try { await saveSim(); const m = $("sm-msg"); if (m) m.textContent = "自動で保存しました。"; } catch (err) { console.error(err); }
+    }, 800);
+  };
   const upd = () => {
     const r = compute();
     $("sm-pay").textContent = yen(r.pay) + "円"; $("sm-ded").textContent = yen(r.ded) + "円";
     $("sm-dd").textContent = yen(r.deduct) + "円"; $("sm-dd2").textContent = "−" + yen(r.deduct) + "円";
     $("sm-net").textContent = yen(r.net) + "円"; $("sm-fam").textContent = yen(r.family) + "円";
   };
-  host.querySelectorAll("input[data-k]").forEach((i) => i.addEventListener("input", () => { W.vals[i.dataset.k] = i.value; upd(); }));
-  host.querySelectorAll("input[data-x]").forEach((i) => i.addEventListener("input", () => { W.exVals[i.dataset.x] = i.value; upd(); }));
-  $("sm-rec").addEventListener("input", (e) => { W.recover = e.target.value; upd(); });
+  host.querySelectorAll("input[data-k]").forEach((i) => i.addEventListener("input", () => { W.vals[i.dataset.k] = i.value; upd(); auto(); }));
+  host.querySelectorAll("input[data-x]").forEach((i) => i.addEventListener("input", () => { W.exVals[i.dataset.x] = i.value; upd(); auto(); }));
+  $("sm-rec").addEventListener("input", (e) => { W.recover = e.target.value; upd(); auto(); });
   upd();
   $("sm-ym").addEventListener("change", (e) => { if (e.target.value) { YM = e.target.value; renderSalarySim(host); } });
   $("sm-copy").addEventListener("click", () => {

@@ -1,10 +1,10 @@
 // 給与入力（手順I11b）：給与明細と同じ並びで入力し、複合仕訳を1枚作る（kind="salary"）
-import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I24";
-import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I24";
-import { renderTax } from "./residenttax.js?v=0.2I24";
-import { renderClean } from "./salaryclean.js?v=0.2I24";
-import { renderSalarySim } from "./salarysim.js?v=0.2I24";
-import { shiftBusiness } from "./holidays.js?v=0.2I24";
+import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I25";
+import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I25";
+import { renderTax } from "./residenttax.js?v=0.2I25";
+import { renderClean } from "./salaryclean.js?v=0.2I25";
+import { renderSalarySim } from "./salarysim.js?v=0.2I25";
+import { shiftBusiness } from "./holidays.js?v=0.2I25";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
@@ -289,6 +289,15 @@ async function save() {
     await setDoc(doc(col("vouchers"), id), v);
     CFG.last = { vals: { ...S.vals }, banks: S.banks.map((b) => ({ accId: b.accId, amount: b.amount })) };
     await setDoc(doc(col("meta"), "salaryForm"), CFG);
+    // 給与シミュレーションにも、実際に記帳した数字をそのまま反映する（次の月の初期値にもなる）
+    if (!S.bonus) {
+      const cur = { vals: { ...S.vals }, actual: true, date: S.date };
+      if (S.recover !== "") cur.recover = S.recover;
+      try {
+        await setDoc(doc(col("meta"), "salarySim"), { months: { [S.ym]: cur }, updatedAt: serverTimestamp() }, { merge: true });
+        if (state.salarySim) { state.salarySim.months = state.salarySim.months || {}; state.salarySim.months[S.ym] = cur; }
+      } catch (e) { console.error("[給与シミュレーションへの反映]", e); }
+    }
     state.allVouchers = null; await loadVouchers();
     msg.textContent = `記帳しました（${S.date}・${S.bonus ? "賞与" : "給与"}）。記帳画面の${month}で見られます。`;
     LIST = await loadAllVouchers(); await checkExisting(); recalc();

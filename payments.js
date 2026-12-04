@@ -1,14 +1,14 @@
 // 支払い関係タブ：借入金（返済表・シミュレーション）／未払費用／買掛金
 // 借入は meta/loans = { items:[{id,name,accId,monthly,count,principal,startMonth,deduct,overrides,note}] }。利息は扱わない
-import { state, col, db, loadAllVouchers, fetchMonthVouchers } from "./state.js?v=0.2I24";
-import { $, esc, yen, ymd, hk, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I24";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I25";
+import { $, esc, yen, ymd, hk, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I25";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { mIdx, mKey } from "./monthorder.js?v=0.2I24";
-import { loanPrincipal, loanSchedule, balanceAfter, endMonth, activeLoans, loanRows, simulate, accruedRows, liabilityBalance } from "./loancore.js?v=0.2I24";
-import { reloadBnpl } from "./bnpl.js?v=0.2I24";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I24";
-import { loanItems, accruedItems, dueState, buildPayLines, addDays } from "./paycore.js?v=0.2I24";
-import { isClosed } from "./state.js?v=0.2I24";
+import { mIdx, mKey } from "./monthorder.js?v=0.2I25";
+import { loanPrincipal, loanSchedule, balanceAfter, endMonth, activeLoans, loanRows, simulate, accruedRows, liabilityBalance } from "./loancore.js?v=0.2I25";
+import { reloadBnpl } from "./bnpl.js?v=0.2I25";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I25";
+import { loanItems, accruedItems, dueState, buildPayLines, addDays } from "./paycore.js?v=0.2I25";
+import { isClosed } from "./state.js?v=0.2I25";
 import { updateDoc, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { writeBatch } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
@@ -250,16 +250,24 @@ function dueForm(vid, rows, body, no) {
   $("du-x").addEventListener("click", closeModal);
   $("du-ok").addEventListener("click", async () => {
     const d = $("du-d").value;
-    try { await updateDoc(doc(col("vouchers"), vid), { dueDate: d || deleteField(), updatedAt: serverTimestamp() }); state.allVouchers = null; closeModal(); renderAccrued(body, no); }
+    try { await updateDoc(doc(col("vouchers"), vid), { dueDate: d || deleteField(), updatedAt: serverTimestamp() });
+      const lv = (state.allVouchers || []).find((v) => v.id === vid); if (lv) { if (d) lv.dueDate = d; else delete lv.dueDate; }
+      closeModal(); renderAccrued(body, no); }
     catch (err) { $("du-msg").textContent = "保存できませんでした：" + (err.code || err.message); }
   });
 }
 
 // まとめて支払う：選んだ借入の返済・未払費用・買掛金を、1枚の複合仕訳にする（貸方＝払う口座の合計）
-const PAYACC_KEY = "my-ledger-payacc";
+// 流れ：①選ぶ → ②仕訳のプレビュー（まだ保存しない）→ ③保存。払う口座は、前回払った口座をそのまま初期値にする（meta/payPrefs）
+async function loadPayPrefs() {
+  if (state.payPrefs) return state.payPrefs;
+  try { const sn = await getDoc(doc(col("meta"), "payPrefs")); state.payPrefs = sn.exists() ? sn.data() : {}; } catch (e) { state.payPrefs = {}; }
+  return state.payPrefs;
+}
+const accLab = (id) => { const a = state.accountsById[id]; return a ? `${a.no} ${hk(a.name)}` : "（不明）"; };
 export async function bulkPay(kind, onDone, pre) {
-  let all;
-  try { all = await loadAllVouchers(); await loadLoans(); await reloadBnpl(); } catch (err) { showError("読み込めませんでした：" + (err.code || err.message)); return; }
+  let all, prefs;
+  try { all = await loadAllVouchers(); await loadLoans(); await reloadBnpl(); prefs = await loadPayPrefs(); } catch (err) { showError("読み込めませんでした：" + (err.code || err.message)); return; }
   const today = ymd(new Date()), now = monthOf(today), end = ymd(new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0));
   const opts = accrualOpts();
   const items = [
@@ -268,41 +276,78 @@ export async function bulkPay(kind, onDone, pre) {
     ...accruedItems(all, accByNo(40).id, "payable", opts, payeeName).filter((x) => !x.payVia)
   ];
   const isOn = (it) => (pre ? pre(it) : (!kind || it.kind === kind) && (it.due ? it.due <= end : it.kind === "accrued" && kind === "accrued"));
-  const cashes = state.accounts.filter((a) => a.kind === "asset" && a.category === "現金・預金" && !a.hidden);
-  let saved = ""; try { saved = localStorage.getItem(PAYACC_KEY) || ""; } catch (e) { /* なし */ }
+  const picked = new Set(items.filter(isOn).map((x) => x.key));
+  // 払う口座の初期値：選んだものの種類ごとに前回の口座、なければ最後に使った口座
+  const firstKind = (items.find((x) => picked.has(x.key)) || {}).kind;
+  const form = { date: today, acc: (firstKind && prefs[firstKind]) || prefs.last || "" };
+  const groups = {};
+  state.accounts.filter((a) => a.kind === "asset" && !a.hidden).forEach((a) => { (groups[a.category || "その他"] = groups[a.category || "その他"] || []).push(a); });
   const names = { loan: "借入金の返済", accrued: "未払費用", payable: "買掛金" };
-  const group = (k) => { const g = items.filter((x) => x.kind === k); return g.length ? `<h4>${names[k]}</h4>${g.map((x) => `<label style="display:flex;gap:8px;align-items:baseline"><input type="checkbox" data-k="${esc(x.key)}"${isOn(x) ? " checked" : ""}><span style="flex:1">${esc(x.label)}${x.interest ? `（うち利息 ${yen(x.interest)}円）` : ""}</span><span class="note">${x.due ? esc(mdOf(x.due)) : "期限未設定"}</span><strong>${yen(x.amount)}円</strong></label>`).join("")}` : ""; };
-  openModal(`<div class="dialog wide" role="dialog" aria-modal="true"><h2>まとめて支払う</h2>
-    ${items.length ? group("loan") + group("accrued") + group("payable") : `<p class="note">支払うものはありません。</p>`}
-    <div class="fgrid"><label>支払う日<input type="date" id="bp-date" value="${esc(today)}"></label>
-      <label>払う口座<select id="bp-acc">${cashes.map((a) => `<option value="${esc(a.id)}"${a.id === saved ? " selected" : ""}>${a.no} ${esc(hk(a.name))}</option>`).join("")}</select></label></div>
-    <p>合計 <strong id="bp-total">0</strong>円（貸方に1行で入ります）</p>
-    <p class="note" id="bp-prev"></p><p id="bp-msg" class="note"></p>
-    <div class="actions"><button type="button" class="sub" id="bp-x">やめる</button><button type="button" class="primary" id="bp-ok">仕訳を保存して払済にする</button></div></div>`);
-  const sel = () => items.filter((x) => document.querySelector(`input[data-k="${CSS.escape(x.key)}"]`) && document.querySelector(`input[data-k="${CSS.escape(x.key)}"]`).checked);
-  const upd = () => { const s = sel(); $("bp-total").textContent = yen(s.reduce((t, x) => t + x.amount, 0)); $("bp-prev").textContent = s.length ? `借方：${s.map((x) => x.label.split("｜")[0].replace(/ の返済.*/, "")).join("、")}　／　貸方：払う口座 合計` : ""; };
-  document.querySelectorAll("input[data-k]").forEach((c) => c.addEventListener("change", upd));
-  upd();
-  $("bp-x").addEventListener("click", closeModal);
-  $("bp-ok").addEventListener("click", async () => {
-    const s = sel(), msg = (t) => { $("bp-msg").textContent = t; }, date = $("bp-date").value, cid = $("bp-acc").value;
-    if (!s.length) return msg("支払うものを選んでください。");
-    if (!date) return msg("支払う日を入れてください。");
-    if (!cid) return msg("払う口座を選んでください。");
-    const month = monthOf(date);
-    if (isClosed(month)) return msg(`${month}月度は締め済みです。日付を変えるか、月次締めを解除してください。`);
-    const ia = accByNo(79);
-    if (s.some((x) => x.interest > 0) && !ia) return msg("支払利息の科目が見つかりません。");
-    try {
-      const list = await fetchMonthVouchers(month);
-      const seq = list.reduce((m, v) => Math.max(m, v.seq || 0), 0) + 1;
-      const id = "v_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-      const { lines, payLinks } = buildPayLines(s, cid, ia && ia.id);
-      const data = { month, seq, date, entryDate: ymd(new Date()), late: false, fieldId: "", partyId: "", mark: "", lines, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
-      if (payLinks.length) data.payLinks = payLinks;
-      const b = writeBatch(db); b.set(doc(col("vouchers"), id), data); await b.commit();
-      try { localStorage.setItem(PAYACC_KEY, cid); } catch (e) { /* 保存できなくても続ける */ }
-      state.allVouchers = null; closeModal(); if (onDone) onDone();
-    } catch (err) { msg("保存できませんでした：" + (err.code || err.message)); }
-  });
+  const sumOf = () => items.filter((x) => picked.has(x.key)).reduce((t, x) => t + x.amount, 0);
+
+  const step1 = () => {
+    const group = (k) => { const g = items.filter((x) => x.kind === k); return g.length ? `<h4>${names[k]}</h4>${g.map((x) => `<label style="display:flex;gap:8px;align-items:baseline"><input type="checkbox" data-k="${esc(x.key)}"${picked.has(x.key) ? " checked" : ""}><span style="flex:1">${esc(x.label)}${x.interest ? `（うち利息 ${yen(x.interest)}円）` : ""}</span><span class="note">${x.due ? esc(mdOf(x.due)) : "期限未設定"}</span><strong>${yen(x.amount)}円</strong></label>`).join("")}` : ""; };
+    openModal(`<div class="dialog wide" role="dialog" aria-modal="true"><h2>まとめて支払う（1/2：選ぶ）</h2>
+      ${items.length ? group("loan") + group("accrued") + group("payable") : `<p class="note">支払うものはありません。</p>`}
+      <div class="fgrid"><label>支払う日<input type="date" id="bp-date" value="${esc(form.date)}"></label>
+        <label>払う口座<select id="bp-acc"><option value="">選んでください</option>${Object.keys(groups).map((c) => `<optgroup label="${esc(c)}">${groups[c].map((a) => `<option value="${esc(a.id)}"${a.id === form.acc ? " selected" : ""}>${a.no} ${esc(hk(a.name))}</option>`).join("")}</optgroup>`).join("")}</select></label></div>
+      <p>合計 <strong id="bp-total">0</strong>円（貸方に1行で入ります）</p>
+      <p id="bp-msg" class="note"></p>
+      <div class="actions"><button type="button" class="sub" id="bp-x">やめる</button><button type="button" class="primary" id="bp-next">仕訳を確認する</button></div></div>`);
+    const upd = () => { $("bp-total").textContent = yen(sumOf()); };
+    document.querySelectorAll("input[data-k]").forEach((c) => c.addEventListener("change", () => { if (c.checked) picked.add(c.dataset.k); else picked.delete(c.dataset.k); upd(); }));
+    upd();
+    $("bp-x").addEventListener("click", closeModal);
+    $("bp-next").addEventListener("click", () => {
+      const msg = (t) => { $("bp-msg").textContent = t; };
+      form.date = $("bp-date").value; form.acc = $("bp-acc").value;
+      if (!picked.size) return msg("支払うものを選んでください。");
+      if (!form.date) return msg("支払う日を入れてください。");
+      if (!form.acc) return msg("払う口座を選んでください。");
+      if (isClosed(monthOf(form.date))) return msg(`${monthOf(form.date)}月度は締め済みです。日付を変えるか、月次締めを解除してください。`);
+      const ia = accByNo(79);
+      if (items.some((x) => picked.has(x.key) && x.interest > 0) && !ia) return msg("支払利息の科目が見つかりません。");
+      step2();
+    });
+  };
+
+  const step2 = () => {
+    const sel = items.filter((x) => picked.has(x.key)), ia = accByNo(79);
+    const { lines, payLinks, total } = buildPayLines(sel, form.acc, ia && ia.id);
+    const dr = lines.filter((l) => l.side === "debit"), cr = lines.filter((l) => l.side === "credit");
+    const month = monthOf(form.date);
+    const eff = sel.map((x) => x.kind === "loan" ? `${x.name}：${x.month}分を払済に（返済後の残高 ${yen(balanceAfter(x.loan, x.month))}円）` : `${x.label}：払済に（${yen(x.amount)}円）`);
+    openModal(`<div class="dialog wide" role="dialog" aria-modal="true"><h2>まとめて支払う（2/2：仕訳の確認）</h2>
+      <p>この内容で仕訳を1枚作ります。<strong>まだ保存していません。</strong>（${esc(form.date)}・${esc(month)}月度）</p>
+      <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>借方</th><th class="amt">金額</th><th>貸方</th><th class="amt">金額</th><th>メモ</th></tr></thead><tbody>
+      ${Array.from({ length: Math.max(dr.length, cr.length) }, (_, i) => { const d = dr[i], c = cr[i]; return `<tr><td>${d ? esc(accLab(d.accId)) : ""}</td><td class="amt">${d ? yen(d.amount) : ""}</td><td>${c ? esc(accLab(c.accId)) : ""}</td><td class="amt">${c ? yen(c.amount) : ""}</td><td class="note">${esc((d || c).memo || "")}</td></tr>`; }).join("")}
+      <tr><td><strong>借方合計</strong></td><td class="amt"><strong>${yen(total)}</strong></td><td><strong>貸方合計</strong></td><td class="amt"><strong>${yen(total)}</strong></td><td></td></tr></tbody></table></div>
+      <p class="ok">✓ 借方と貸方が合っています</p>
+      <p class="note">保存すると：</p><ul>${eff.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
+      <p id="bp-msg" class="note"></p>
+      <div class="actions"><button type="button" class="sub" id="bp-back">戻って直す</button><button type="button" class="primary" id="bp-ok">この仕訳で保存する</button></div></div>`);
+    $("bp-back").addEventListener("click", step1);
+    $("bp-ok").addEventListener("click", async () => {
+      const msg = (t) => { $("bp-msg").textContent = t; };
+      $("bp-ok").disabled = true;
+      try {
+        const list = await fetchMonthVouchers(month);
+        const seq = list.reduce((m, v) => Math.max(m, v.seq || 0), 0) + 1;
+        const id = "v_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+        const data = { month, seq, date: form.date, entryDate: ymd(new Date()), late: false, fieldId: "", partyId: "", mark: "", lines };
+        if (payLinks.length) data.payLinks = payLinks;
+        const b = writeBatch(db); b.set(doc(col("vouchers"), id), { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }); await b.commit();
+        // 払う口座を覚える（種類ごと＋最後に使った口座）
+        const np = { ...prefs, last: form.acc }; sel.forEach((x) => { np[x.kind] = form.acc; });
+        state.payPrefs = np; setDoc(doc(col("meta"), "payPrefs"), { ...np, updatedAt: serverTimestamp() }).catch((e) => console.error("[支払い口座の記憶]", e));
+        // すぐ画面に出す：読み直して、まだ入っていなければ手元の仕訳を足す
+        state.allVouchers = null;
+        const fresh = await loadAllVouchers();
+        if (!fresh.some((v) => v.id === id)) fresh.push({ id, ...data });
+        try { await loadVouchers(); } catch (e) { console.error(e); }
+        closeModal(); if (onDone) await onDone();
+      } catch (err) { $("bp-ok").disabled = false; msg("保存できませんでした：" + (err.code || err.message)); }
+    });
+  };
+  step1();
 }

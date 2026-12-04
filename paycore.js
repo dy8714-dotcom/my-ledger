@@ -1,6 +1,6 @@
 // 支払い関係（借入金・未払費用・買掛金）の「払う予定」と「まとめて支払う」仕訳の組み立て（画面に依存しない部分）
-import { mIdx, mKey } from "./monthorder.js?v=0.2I24";
-import { loanSchedule, accruedRows, activeLoans } from "./loancore.js?v=0.2I24";
+import { mIdx, mKey } from "./monthorder.js?v=0.2I25";
+import { loanSchedule, accruedRows, activeLoans } from "./loancore.js?v=0.2I25";
 
 const pad = (n) => String(n).padStart(2, "0");
 export const lastDayOf = (month) => { const [y, m] = month.split(".").map(Number); return `${2000 + y}-${pad(m)}-${pad(new Date(2000 + y, m, 0).getDate())}`; };
