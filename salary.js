@@ -1,9 +1,10 @@
 // 給与入力（手順I11b）：給与明細と同じ並びで入力し、複合仕訳を1枚作る（kind="salary"）
-import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I21";
-import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I21";
-import { renderTax } from "./residenttax.js?v=0.2I21";
-import { renderClean } from "./salaryclean.js?v=0.2I21";
-import { shiftBusiness } from "./holidays.js?v=0.2I21";
+import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I22";
+import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I22";
+import { renderTax } from "./residenttax.js?v=0.2I22";
+import { renderClean } from "./salaryclean.js?v=0.2I22";
+import { renderSalarySim } from "./salarysim.js?v=0.2I22";
+import { shiftBusiness } from "./holidays.js?v=0.2I22";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
@@ -75,7 +76,7 @@ export function defaultPayDate(ym, payDay) {
   return shiftBusiness(d, "prev");
 }
 
-async function loadCfg() {
+export async function loadCfg() {
   const snap = await getDoc(doc(col("meta"), "salaryForm"));
   const base = defaultCfg();
   if (!snap.exists()) return base;
@@ -99,13 +100,15 @@ const parseN = (s) => { const t = String(s).replace(/[,，\s¥円]/g, "").replac
 const accOptions = (sel) => state.accounts.map((a) => `<option value="${a.id}"${a.id === sel ? " selected" : ""}>${esc(accLabel(a))}</option>`).join("");
 
 let SALTAB = "input";
-let CFG = null, S = null, LIST = [], EXIST = null, PRESET = "";
+let CFG = null, S = null, LIST = [], EXIST = null, PRESET = "", PRESETVALS = null;
 // 月末の画面などから、対象月を決めて給与タブを開く（month は "26.11" の形）
+// 給与シミュレーションの数字を、給与の入力欄に写して開く（ym は "2026-12" の形）
+export function applySalarySim(ym, vals) { PRESET = ym; PRESETVALS = vals; SALTAB = "input"; renderSalary(); }
 export function presetSalary(month) { const [y, m] = month.split("."); PRESET = `20${y}-${String(m).padStart(2, "0")}`; }
 // 先月末の日付（支給日が属する月の、ひとつ前の月の最終日）
 export function lastDayOfPrevMonth(date) { const [y, m] = date.split("-").map(Number); return new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10); }
 
-const tabsHtml = () => `<div class="subtabs"><button type="button" data-st="input" class="${SALTAB === "input" ? "active" : ""}">給与</button><button type="button" data-st="tax" class="${SALTAB === "tax" ? "active" : ""}">住民税（自分で納付）</button><button type="button" data-st="clean" class="${SALTAB === "clean" ? "active" : ""}">古い給与の整理</button></div>`;
+const tabsHtml = () => `<div class="subtabs"><button type="button" data-st="input" class="${SALTAB === "input" ? "active" : ""}">給与</button><button type="button" data-st="sim" class="${SALTAB === "sim" ? "active" : ""}">給与シミュレーション</button><button type="button" data-st="tax" class="${SALTAB === "tax" ? "active" : ""}">住民税（自分で納付）</button><button type="button" data-st="clean" class="${SALTAB === "clean" ? "active" : ""}">古い給与の整理</button></div>`;
 function wireTabs(host) {
   host.querySelectorAll("button[data-st]").forEach((b) => b.addEventListener("click", () => { SALTAB = b.dataset.st; renderSalary(); }));
 }
@@ -116,6 +119,12 @@ export async function renderSalary() {
     host.innerHTML = `${tabsHtml()}<section class="panel"><h3><span class="bar"></span>住民税（自分で納付）</h3><div id="sal-tax"></div></section>`;
     wireTabs(host);
     await renderTax($("sal-tax"));
+    return;
+  }
+  if (SALTAB === "sim") {
+    host.innerHTML = `${tabsHtml()}<div id="sal-sim"></div>`;
+    wireTabs(host);
+    await renderSalarySim($("sal-sim"));
     return;
   }
   if (SALTAB === "clean") {
@@ -132,6 +141,7 @@ export async function renderSalary() {
     S = { ym: t.slice(0, 7), bonus: false, date: "", vals: {}, banks: CFG.banks.map((a) => ({ accId: a, amount: "", auto: true })), extra: [], slip: "", recover: "" };
   }
   if (PRESET) { S.ym = PRESET; S.date = ""; PRESET = ""; }
+  if (PRESETVALS) { S.vals = { ...PRESETVALS }; PRESETVALS = null; }
   if (!S.date) S.date = defaultPayDate(S.ym, CFG.payDay);
   await checkExisting();
   draw(host);

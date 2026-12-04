@@ -1,8 +1,8 @@
 // 仕訳チェックの画面（月末タブ）。「問題なし」の印は meta/checkOk に保存
-import { state, col, loadAllVouchers, loadVouchers } from "./state.js?v=0.2I21";
-import { $, esc, showError } from "./util.js?v=0.2I21";
+import { state, col, loadAllVouchers, loadVouchers } from "./state.js?v=0.2I22";
+import { $, esc, showError } from "./util.js?v=0.2I22";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { checkMonth, SEV } from "./checkcore.js?v=0.2I21";
+import { checkMonth, SEV } from "./checkcore.js?v=0.2I22";
 
 export async function renderCheck(view) {
   const me = state.me, month = me.month;
