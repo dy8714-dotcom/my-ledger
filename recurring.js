@@ -1,9 +1,9 @@
 // 定期支払（I7a）：☆定額・★変動・◇年払い・◆外貨 の登録と、記帳画面の「未記帳のお知らせ」
-import { state, col, db, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I20";
-import { $, esc, hk, yen, parseAmount, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I20";
+import { state, col, db, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I21";
+import { $, esc, hk, yen, parseAmount, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I21";
 import { doc, setDoc, deleteDoc, writeBatch, serverTimestamp, updateDoc, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { fromTemplate } from "./patterns.js?v=0.2I20";
-import { offReason, shiftBusiness } from "./holidays.js?v=0.2I20";
+import { fromTemplate } from "./patterns.js?v=0.2I21";
+import { offReason, shiftBusiness } from "./holidays.js?v=0.2I21";
 
 export const MARKS = ["☆", "★", "◇", "◆"];
 const MARK_NAME = { "☆": "定額・毎月", "★": "金額が変わる・毎月", "◇": "年払い", "◆": "外貨建て・毎月" };
@@ -356,13 +356,14 @@ export function renderRecBanner(el, onDraft) {
   const md = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8, 10), 10)}`;
   el.hidden = false;
   el.className = "bkbanner rcbanner" + (over ? " warn" : "");
-  el.innerHTML = `<details ${over ? "open" : ""}><summary><strong>${esc(state.month)}月度の定期支払</strong>　${todo.length ? `未記帳 ${todo.length}件${over ? `（うち支払日を過ぎたもの ${over}件）` : ""}` : "すべて記帳済み ✓"}　<span class="note">全${st.length}件</span></summary>
+  el.innerHTML = `<details ${state.recOpen ? "open" : ""}><summary><strong>${esc(state.month)}月度の定期支払</strong>　${todo.length ? `未記帳 ${todo.length}件${over ? `（うち支払日を過ぎたもの ${over}件）` : ""}` : "すべて記帳済み ✓"}　<span class="note">全${st.length}件</span></summary>
     <table class="tbl" style="min-width:0;margin-top:6px"><tbody>${st.map((s, i) => `<tr class="${s.done ? "done" : s.overdue ? "over" : ""}">
       <td class="num">${esc(s.rec.mark || "")}</td><td>${esc(s.rec.name)}</td><td class="num">${md(s.date)}${s.reason ? `<span class="chg">${md(s.base)} ${esc(s.reason)}のため</span>` : ""}</td>
       <td class="amt num">${s.rec.mark === "★" || s.rec.mark === "◆" ? "約" : ""}${yen(s.rec.amount || 0)}</td>
       <td>${s.manual ? "記帳済み ✓（手動）" : s.done ? "記帳済み ✓" : s.overdue ? `<span class="late-txt">支払日を過ぎています</span>` : "予定"}</td>
       <td class="sub2">${esc(s.rec.note || explainRule(s.rec))}</td>
       <td>${s.manual ? `<button type="button" class="sub" data-undo="${i}">手動の印を外す</button>` : s.done ? "" : `<button type="button" class="sub" data-i="${i}">記帳する</button>${s.date <= today ? ` <button type="button" class="sub" data-paid="${i}" title="別の月度に記帳した・記帳の必要がないなど、この月度では記帳しないものを済みにします">記帳済み</button>` : ""}`}</td></tr>`).join("")}</tbody></table></details>`;
+  const dt = el.querySelector("details"); if (dt) dt.addEventListener("toggle", () => { state.recOpen = dt.open; });
   el.querySelectorAll("button[data-paid],button[data-undo]").forEach((b) => b.addEventListener("click", async () => {
     const s = st[Number(b.dataset.paid ?? b.dataset.undo)], on = b.dataset.paid !== undefined;
     if (on && !confirm(`「${s.rec.name}」（${md(s.date)}分）を、${state.month}月度では「記帳済み」にします。\n仕訳は作りません。別の月度に記帳した場合などに使います。よろしいですか？`)) return;

@@ -1,15 +1,17 @@
 // 月末（手順I3）：金融資産の評価替え
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I20";
-import { pendingDrafts } from "./assets.js?v=0.2I20";
-import { monthStatus } from "./recurring.js?v=0.2I20";
-import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I20";
-import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I20";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I21";
+import { pendingDrafts } from "./assets.js?v=0.2I21";
+import { monthStatus } from "./recurring.js?v=0.2I21";
+import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I21";
+import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I21";
 import { doc, getDocs, writeBatch, setDoc, deleteField, serverTimestamp, arrayUnion } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { presetSalary } from "./salary.js?v=0.2I20";
-import { schedule, listBnpl } from "./bnpl.js?v=0.2I20";
-import { prepaidList } from "./settle.js?v=0.2I20";
-import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I20";
-import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I20";
+import { presetSalary } from "./salary.js?v=0.2I21";
+import { schedule, listBnpl } from "./bnpl.js?v=0.2I21";
+import { prepaidList } from "./settle.js?v=0.2I21";
+import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I21";
+import { renderCheck } from "./check.js?v=0.2I21";
+import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I21";
+import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I21";
 
 const EVAL_NOS = [26, 27, 28, 29, 30]; // 評価替えの対象（金融資産）
 // 評価益・評価損の科目：仮想通貨＝80/81、そのほか（株）＝82/83
@@ -58,6 +60,7 @@ export async function renderMonthEnd() {
   me.sub = me.sub || "close";
   $("view").innerHTML = `<div class="subtabs">
     <button type="button" data-sub="close" class="${me.sub === "close" ? "active" : ""}">月次締め</button>
+    <button type="button" data-sub="check" class="${me.sub === "check" ? "active" : ""}">仕訳チェック</button>
     <button type="button" data-sub="eval" class="${me.sub === "eval" ? "active" : ""}">評価替え</button>
     <button type="button" data-sub="adjust" class="${me.sub === "adjust" ? "active" : ""}">残高合わせ</button>
     <button type="button" data-sub="alloc" class="${me.sub === "alloc" ? "active" : ""}">按分</button></div><div id="me-body"></div>`;
@@ -67,6 +70,7 @@ export async function renderMonthEnd() {
     me.sub = b.dataset.sub; renderMonthEnd();
   });
   if (me.sub === "close") return renderClose($("me-body"));
+  if (me.sub === "check") return renderCheck($("me-body"));
   if (me.sub === "adjust") return renderAdjust($("me-body"));
   if (me.sub === "alloc") return renderAlloc($("me-body"));
   return renderEval($("me-body"));
@@ -270,6 +274,22 @@ async function renderClose(view) {
   const preList = prepaidList(all, end);
   const okPre = preList.length === 0;
   const okDep = drafts.length === 0, okEval = evalMiss.length === 0;
+  const firstMonth = (() => { const ds = all.filter((v) => !v.deleted && v.date).map((v) => v.date).sort(); return ds.length ? monthOf(ds[0]) : month; })();
+  const lastMonth = (() => { const ds = all.filter((v) => !v.deleted && v.date).map((v) => v.date).sort(); return ds.length ? monthOf(ds[ds.length - 1]) : month; })();
+  const cset = closedSet();
+  const blockers = closed ? [] : closeBlockers(month, cset, firstMonth);
+  const newer = closed ? reopenBlockers(month, cset) : [];
+  const reRec = getReclose().filter((m) => !cset.has(m));
+  const orderHtml = `<section class="panel"><h3><span class="bar"></span>まとめて操作</h3>
+    ${blockers.length ? `<p class="ng">⚠ ${esc(month)}月度の前に、${blockers.map(esc).join("・")}月度が締まっていません。古い月から順に締めてください。</p>` : ""}
+    ${newer.length ? `<p class="ng">⚠ ${newer.map(esc).join("・")}月度が締まっています。締めを解除するときは、新しい月から順に解除します。</p>` : ""}
+    <div class="actions" style="justify-content:flex-start;flex-wrap:wrap">
+      ${closed && newer.length ? `<button type="button" class="sub" id="ord-reopen">${esc(newer[0])}から${esc(month)}まで順に解除する</button>` : ""}
+      ${closed && !newer.length ? `<button type="button" class="sub" id="ord-reopen">${esc(month)}月度の締めを解除する</button>` : ""}
+      <button type="button" class="primary" id="ord-closeall">締められる月を、古い順にまとめて締める</button>
+      ${reRec.length ? `<button type="button" class="sub" id="ord-reclose">解除した月（${reRec.map(esc).join("・")}）を、古い順に締め直す</button>` : ""}
+    </div>
+    <p id="ord-msg" class="note">まとめて締めるときは、各月のチェックリストを調べ、そろっていない月で止まります。実行の前に確認画面が出ます。</p></section>`;
   const mark = (ok) => (ok ? `<span class="ok">✓</span>` : `<span class="ng">⚠</span>`);
   const changed = closed ? diffBalances(closing.balances, now) : [];
   const ts = (x) => (x && x.toDate ? x.toDate() : x ? new Date(x) : null);
@@ -305,6 +325,7 @@ async function renderClose(view) {
         <div class="actions" style="justify-content:flex-start"><button type="button" class="primary" id="cl-close">${esc(month)}月度を締める</button></div>
         <p class="note">締めると、その月の全科目の残高を「控え」として保存します。締めたあとにその月へ記帳すると確認画面が出て、控えとずれると「締めた後に変わった」と表示します。</p>`}
     </section>
+    ${orderHtml}
     ${closedListHtml(all)}`;
   $("cl-prev").addEventListener("click", () => { me.month = shiftMonth(month, -1); me.date = ""; renderMonthEnd(); });
   $("cl-next").addEventListener("click", () => { me.month = shiftMonth(month, 1); me.date = ""; renderMonthEnd(); });
@@ -334,6 +355,7 @@ async function renderClose(view) {
   if ($("cl-alc-go")) $("cl-alc-go").addEventListener("click", () => { me.sub = "alloc"; renderMonthEnd(); });
   if ($("cl-adj-go")) $("cl-adj-go").addEventListener("click", () => { me.sub = "adjust"; renderMonthEnd(); });
   if ($("cl-close")) $("cl-close").addEventListener("click", async () => {
+    if (blockers.length) { $("cl-msg").textContent = `先に ${blockers.join("・")}月度を締めてください（古い月から順に締めます）。下の「まとめて操作」から、まとめて締められます。`; return; }
     const miss = [];
     if (!okRec) miss.push("定期支払の記帳");
     if (!okSal) miss.push("給与の記帳");
@@ -359,8 +381,43 @@ async function renderClose(view) {
     }
   });
   if ($("cl-reopen")) $("cl-reopen").addEventListener("click", async () => {
+    if (newer.length) { showError(`先に ${newer.join("・")}月度の締めを解除してください（新しい月から順に解除します）。下の「まとめて操作」から、まとめて解除できます。`); return; }
     if (!window.confirm(`${month}月度の締めを解除します。解除の記録は残ります。よろしいですか？`)) return;
     try { await reopenMonth(month); renderMonthEnd(); } catch (err) { console.error(err); showError("解除に失敗しました：" + (err.code || err.message)); }
+  });
+  const runClose = async (months, label) => {
+    const msg = $("ord-msg");
+    if (!months.length) { msg.textContent = "締められる月がありません。"; return; }
+    if (!window.confirm(`${months.join("、")}月度を、古い月から順に締めます。\n${label}\nよろしいですか？`)) return;
+    try {
+      for (const m of months) { const r = missFor(all, vals, adjCfg, m); await closeMonth(m, r.now, r.count, r.manual); }
+      setReclose(getReclose().filter((m) => !months.includes(m)));
+      try { await makeCopy(`月次締め まとめて ${months[0]}〜${months[months.length - 1]}`); } catch (err) { console.error("[控え]", err); }
+      renderMonthEnd();
+    } catch (err) { console.error(err); msg.textContent = "失敗しました：" + (err.code || err.message); }
+  };
+  if ($("ord-closeall")) $("ord-closeall").addEventListener("click", () => {
+    const cs = closedSet();
+    const pl = closePlan(cs, firstMonth, lastMonth, (m) => missFor(all, vals, adjCfg, m).miss);
+    const stop = pl.stopAt ? `${pl.stopAt}月度は、${pl.reason.join("、")}がそろっていないため、ここで止まります。` : "最後の月まで締まります。";
+    if (!pl.toClose.length) { $("ord-msg").textContent = pl.stopAt ? stop : "締められる月がありません。"; return; }
+    runClose(pl.toClose, stop);
+  });
+  if ($("ord-reclose")) $("ord-reclose").addEventListener("click", () => {
+    const cs = closedSet(), todo = getReclose().filter((m) => !cs.has(m)).sort((p, q) => mIdx(p) - mIdx(q));
+    const pl = closePlan(cs, todo[0], todo[todo.length - 1], (m) => (todo.includes(m) ? missFor(all, vals, adjCfg, m).miss : []));
+    const list = pl.toClose.filter((m) => todo.includes(m));
+    runClose(list, pl.stopAt ? `${pl.stopAt}月度は、${pl.reason.join("、")}がそろっていないため、ここで止まります。` : "解除した月を、すべて締め直します。");
+  });
+  if ($("ord-reopen")) $("ord-reopen").addEventListener("click", async () => {
+    const plan = reopenPlan(month, closedSet());
+    if (!plan.length) return;
+    if (!window.confirm(`${plan.join("、")}月度の締めを、新しい月から順に解除します。\n解除の記録は残ります。あとで「締め直す」ボタンで元に戻せます。\nよろしいですか？`)) return;
+    try {
+      for (const m of plan) await reopenMonth(m);
+      setReclose([...new Set([...getReclose(), ...plan])]);
+      renderMonthEnd();
+    } catch (err) { console.error(err); showError("解除に失敗しました：" + (err.code || err.message)); }
   });
   view.querySelectorAll("button[data-goto]").forEach((b) => b.addEventListener("click", () => { me.month = b.dataset.goto; me.date = ""; renderMonthEnd(); }));
 }
@@ -374,6 +431,40 @@ function closedListHtml(all) {
       return `<tr><td>${esc(c.month)}</td><td>${n ? `<span class="ng">⚠ 締めた後に変わった（${n}科目）</span>` : `<span class="ok">✓ 控えと一致</span>`}</td><td><button type="button" class="sub" data-goto="${esc(c.month)}">開く</button></td></tr>`; }).join("")}
     </tbody></table></div></section>`;
 }
+
+
+// 月ごとの「締める前のチェック」（締めの画面と同じ中身。まとめて締めるときに使う）
+function missFor(all, vals, adjCfg, month) {
+  const end = lastDayOf(month), miss = [];
+  const upto = all.filter((v) => v.date <= end);
+  let dr = 0, cr = 0, bad = 0;
+  upto.forEach((v) => {
+    const d = v.lines.filter((l) => l.side === "debit").reduce((s, l) => s + l.amount, 0), c = v.lines.filter((l) => l.side === "credit").reduce((s, l) => s + l.amount, 0);
+    dr += d; cr += c; if (d !== c) bad++;
+  });
+  const now = balancesAt(all, end);
+  const recTodo = monthStatus(state.recurring || [], month, all.filter((v) => v.month === month), "9999-12-31").filter((s) => !s.done);
+  const okSal = !!all.find((v) => v.month === month && v.kind === "salary" && !v.deleted && !/^bonus_/.test(v.id || ""));
+  const bnTodo = schedule(all, listBnpl(), "9999-12-31").filter((r) => monthOf(r.due) === month && !r.paid && r.planned !== 0);
+  const evalMiss = EVAL_NOS.map(accByNo).filter((a) => a && !a.hidden && (now[a.id] || 0) !== 0)
+    .filter((a) => !vals.some((x) => x.id === `${a.id}_${end}`) && !all.some((v) => v.id === evalId(a.id, month)));
+  const negCash = state.accounts.filter((a) => a.kind === "asset" && a.category === "現金・預金" && (now[a.id] || 0) < 0);
+  const adj = adjustStatus(all, month, adjCfg), alc = allocStatus(all, month), hasAlloc = (state.allocAccs || []).length > 0;
+  if (recTodo.length) miss.push("定期支払の記帳");
+  if (!okSal) miss.push("給与の記帳");
+  if (bnTodo.length) miss.push("後払いの引き落とし");
+  if (pendingDrafts(end).length) miss.push("月割り償却");
+  if (evalMiss.length) miss.push("評価替え");
+  if (negCash.length) miss.push("現金・預金のマイナス");
+  if (!adj.ok) miss.push("残高合わせ");
+  if (hasAlloc && !alc.ok) miss.push("按分");
+  if (!(dr === cr && bad === 0)) miss.push("貸借の一致");
+  return { miss, now, count: upto.length, manual: { recurring: recTodo.length === 0, points: adj.ok } };
+}
+const RECLOSE_KEY = "my-ledger-reclose";
+const getReclose = () => { try { return JSON.parse(localStorage.getItem(RECLOSE_KEY) || "[]"); } catch (e) { return []; } };
+const setReclose = (a) => { try { localStorage.setItem(RECLOSE_KEY, JSON.stringify(a)); } catch (e) { /* 保存できなくても続ける */ } };
+const closedSet = () => new Set((state.closings || []).filter((c) => c.status === "closed").map((c) => c.month));
 
 export async function closeMonth(month, balances, count, manual) {
   await setDoc(doc(col("closings"), month.replace(".", "_")), {

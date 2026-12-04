@@ -1,6 +1,6 @@
 // 商品券の台帳（手順I12a）：券の台帳 tickets、記帳との連動（line.ticket）、月末の内訳の自動計算
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I20";
-import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I20";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I21";
+import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I21";
 import { setDoc, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
