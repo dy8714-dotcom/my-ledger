@@ -1,22 +1,23 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I28";
-import { downloadFullBackup } from "./backup.js?v=0.2I28";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I28";
-import { printSelectedOnly } from "./print.js?v=0.2I28";
-import { renderSideBal } from "./sidebal.js?v=0.2I28";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I28";
-import { renderRecBanner } from "./recurring.js?v=0.2I28";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I28";
-import { askClosedConfirm } from "./monthend.js?v=0.2I28";
-import { isClosed } from "./state.js?v=0.2I28";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I29";
+import { downloadFullBackup } from "./backup.js?v=0.2I29";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I29";
+import { printSelectedOnly } from "./print.js?v=0.2I29";
+import { renderSideBal } from "./sidebal.js?v=0.2I29";
+import { renderSideBud } from "./sidebud.js?v=0.2I29";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I29";
+import { renderRecBanner } from "./recurring.js?v=0.2I29";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I29";
+import { askClosedConfirm } from "./monthend.js?v=0.2I29";
+import { isClosed } from "./state.js?v=0.2I29";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I28";
-import { candidates, relevantNos } from "./settle.js?v=0.2I28";
-import { createCombo } from "./combo.js?v=0.2I28";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I28";
+  from "./util.js?v=0.2I29";
+import { candidates, relevantNos } from "./settle.js?v=0.2I29";
+import { createCombo } from "./combo.js?v=0.2I29";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I29";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I28";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I29";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -1738,6 +1739,7 @@ function drawList() {
   let dt = 0, ct = 0;
   state.vouchers.forEach((vo) => vo.lines.forEach((l) => { if (l.side === "debit") dt += l.amount; else ct += l.amount; }));
   renderSideBal();
+  renderSideBud();
   $("totals").innerHTML = `<span class="note">この月度の借方合計 ¥${yen(dt)}／貸方合計 ¥${yen(ct)}</span>
     <span class="${dt === ct ? "ok" : "ng"}">${dt === ct ? "一致 ✓" : "不一致 ⚠"}</span>`;
 }

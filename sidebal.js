@@ -1,10 +1,10 @@
 // 記帳画面の横に出す、科目ごとの残高表（手順I12c）。PCの広い画面だけ。残高だけ。左右の移動と、隠す／表示ができる
-import { state, loadAllVouchers } from "./state.js?v=0.2I28";
-import { esc, yen, hk, shiftMonth } from "./util.js?v=0.2I28";
+import { state, loadAllVouchers } from "./state.js?v=0.2I29";
+import { esc, yen, hk, shiftMonth } from "./util.js?v=0.2I29";
 
 const KEY = "ledger.sideBal";
 export const loadPref = () => { try { return { pos: "right", hidden: false, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch (e) { return { pos: "right", hidden: false }; } };
-const savePref = (p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) { /* 保存できなくても動く */ } };
+export const savePref = (p) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch (e) { /* 保存できなくても動く */ } };
 const GROUPS = ["現金・預金", "その他流動資産", "金融資産", "固定資産", "流動負債", "固定負債"];
 const lastDay = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return `${2000 + y}-${String(mm).padStart(2, "0")}-${String(new Date(2000 + y, mm, 0).getDate()).padStart(2, "0")}`; };
 
@@ -49,5 +49,7 @@ export async function renderSideBal() {
     if (b.dataset.sb === "move") p.pos = p.pos === "right" ? "left" : "right";
     else p.hidden = b.dataset.sb === "hide";
     savePref(p); renderSideBal();
+    if (b.dataset.sb === "move") document.dispatchEvent(new Event("ledger-sidepos")); // 予算のミニ表示と入れ替える
   };
 }
+if (typeof document !== "undefined") document.addEventListener("ledger-sidepos", () => { if (document.getElementById("sidebal")) renderSideBal(); });

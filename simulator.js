@@ -1,19 +1,19 @@
 // 年間シミュレーター（手順J16）：実績（記帳済み）と予定（まだ記帳していないが分かっているもの）で、先の月の現預金を見通す
 // 仕訳は作らない。数字を出すだけ。
 // 前提：給与の手取りから「引く額（借入・住民税など）」を除いた残りは全額を家族に渡す（生活費）。生活費は、給与シミュレーションの数字そのまま。
-import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I28";
-import { payIn, loanSchedule } from "./loancore.js?v=0.2I28";
-import { isDue, dueDate, monthStatus } from "./recurring.js?v=0.2I28";
-import { cashBalance } from "./cashflow.js?v=0.2I28";
-import { defaultPayDate, loadCfg } from "./salary.js?v=0.2I28";
-import { loadSim } from "./salarysim.js?v=0.2I28";
-import { loadLoans } from "./payments.js?v=0.2I28";
-import { loadRecurring, state } from "./state.js?v=0.2I28";
-import { reloadBnpl, listBnpl, schedule } from "./bnpl.js?v=0.2I28";
-import { loadSalesSettings, dueList } from "./salesbook.js?v=0.2I28";
-import { accruedItems, loanPaidMap } from "./paycore.js?v=0.2I28";
-import { accrualOpts, payeeName } from "./accrual.js?v=0.2I28";
-import { ymd } from "./util.js?v=0.2I28";
+import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I29";
+import { payIn, loanSchedule } from "./loancore.js?v=0.2I29";
+import { isDue, dueDate, monthStatus } from "./recurring.js?v=0.2I29";
+import { cashBalance } from "./cashflow.js?v=0.2I29";
+import { defaultPayDate, loadCfg } from "./salary.js?v=0.2I29";
+import { loadSim } from "./salarysim.js?v=0.2I29";
+import { loadLoans } from "./payments.js?v=0.2I29";
+import { loadRecurring, state } from "./state.js?v=0.2I29";
+import { reloadBnpl, listBnpl, schedule } from "./bnpl.js?v=0.2I29";
+import { loadSalesSettings, dueList } from "./salesbook.js?v=0.2I29";
+import { accruedItems, loanPaidMap } from "./paycore.js?v=0.2I29";
+import { accrualOpts, payeeName } from "./accrual.js?v=0.2I29";
+import { ymd } from "./util.js?v=0.2I29";
 
 export const MODES = [["confirmed", "確定分のみ"], ["avgAll", "事業は過去の月平均"], ["avg3", "事業は直近3か月の平均"]];
 const pad = (n) => String(n).padStart(2, "0");
