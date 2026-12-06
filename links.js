@@ -1,11 +1,11 @@
 // 口座リンク：現金・預金の各口座に、ネットバンキング（Web）とアプリへのリンクを登録して、選んで開く
 // 保存先 meta/links = { items: { 科目ID: { web, app } }, shown: [科目ID…], free: [{name, web, group}] }。URLだけを保存します（口座番号・暗証番号は入れない）
-import { state, col } from "./state.js?v=0.2I26";
-import { esc, hk, openModal, closeModal, showError } from "./util.js?v=0.2I26";
+import { state, col } from "./state.js?v=0.2I27";
+import { esc, hk, openModal, closeModal, showError } from "./util.js?v=0.2I27";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
-import { cleanUrl, okWeb, okApp, toRows, fromRows, groupFree } from "./linkscore.js?v=0.2I26";
+import { cleanUrl, okWeb, okApp, toRows, fromRows, groupFree } from "./linkscore.js?v=0.2I27";
 export { cleanUrl, okWeb, okApp };
 
 export async function loadLinks() {

@@ -1,6 +1,6 @@
 // 未払費用・買掛金の共通部品（支払いタブと貸借内訳タブで、同じ内容を出すため）
-import { state } from "./state.js?v=0.2I26";
-import { listBnpl, cycleOf, dueOf as bnplDue } from "./bnpl.js?v=0.2I26";
+import { state } from "./state.js?v=0.2I27";
+import { listBnpl, cycleOf, dueOf as bnplDue } from "./bnpl.js?v=0.2I27";
 
 // 払う先のキー（後払い会社があればそれ、なければ取引先）と、支払う予定の日
 export function accrualOpts() {

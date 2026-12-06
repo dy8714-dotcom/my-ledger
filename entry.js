@@ -1,22 +1,22 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I26";
-import { downloadFullBackup } from "./backup.js?v=0.2I26";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I26";
-import { printSelectedOnly } from "./print.js?v=0.2I26";
-import { renderSideBal } from "./sidebal.js?v=0.2I26";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I26";
-import { renderRecBanner } from "./recurring.js?v=0.2I26";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I26";
-import { askClosedConfirm } from "./monthend.js?v=0.2I26";
-import { isClosed } from "./state.js?v=0.2I26";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I27";
+import { downloadFullBackup } from "./backup.js?v=0.2I27";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I27";
+import { printSelectedOnly } from "./print.js?v=0.2I27";
+import { renderSideBal } from "./sidebal.js?v=0.2I27";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I27";
+import { renderRecBanner } from "./recurring.js?v=0.2I27";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I27";
+import { askClosedConfirm } from "./monthend.js?v=0.2I27";
+import { isClosed } from "./state.js?v=0.2I27";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I26";
-import { candidates, relevantNos } from "./settle.js?v=0.2I26";
-import { createCombo } from "./combo.js?v=0.2I26";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I26";
+  from "./util.js?v=0.2I27";
+import { candidates, relevantNos } from "./settle.js?v=0.2I27";
+import { createCombo } from "./combo.js?v=0.2I27";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I27";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I26";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I27";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -1618,6 +1618,11 @@ function dayBand(date) {
   return `<tr class="day"><td colspan="9"><div class="dh"><span class="d num">${esc(fmtMD(date))}</span> <span class="wd ${wdc}">${WD[wd]}</span></div></td></tr>`;
 }
 
+// 事業と生活が混ざった仕訳（手で分けた按分など）かどうか：損益の行に、事業と生活の両方がある
+function bizMix(vo) {
+  const pl = vo.lines.filter((l) => ["expense", "revenue"].includes((state.accountsById[l.accId] || {}).kind));
+  return pl.length > 1 && pl.some((l) => l.biz === "biz") && pl.some((l) => l.biz !== "biz");
+}
 function voucherRows(vo, alt, check) {
   const debits = vo.lines.filter((l) => l.side === "debit");
   const credits = vo.lines.filter((l) => l.side === "credit");
@@ -1626,10 +1631,12 @@ function voucherRows(vo, alt, check) {
   const total = debits.reduce((s, l) => s + l.amount, 0);
   const firstLine = vo.lines[0] || {};
   const isRev = credits.some((l) => (state.accountsById[l.accId] || {}).kind === "revenue");
-  const cls = (vo.kind === "alloc" ? "alcrow " : vo.lines.some((l) => l.biz === "biz" && ["expense", "revenue"].includes((state.accountsById[l.accId] || {}).kind)) ? "bizrow " : "") + (multi ? "cmp " : "") + (alt ? "alt " : "") + (check && sel.has(vo.id) ? "sel " : "") + (check && state.touched && state.touched.id === vo.id ? "touched" : "");
+  const mixed = bizMix(vo);
+  const cls = (vo.kind === "alloc" || mixed ? "alcrow " : vo.lines.some((l) => l.biz === "biz" && ["expense", "revenue"].includes((state.accountsById[l.accId] || {}).kind)) ? "bizrow " : "") + (multi ? "cmp " : "") + (alt ? "alt " : "") + (check && sel.has(vo.id) ? "sel " : "") + (check && state.touched && state.touched.id === vo.id ? "touched" : "");
   const chipOf = (l) => {
     const a = l && state.accountsById[l.accId];
-    return a ? accChip(a) + (multi ? ` <span class="num muted">${yen(l.amount)}</span>` : "") : "";
+    const tag = a && (mixed || vo.kind === "alloc") && ["expense", "revenue"].includes(a.kind) ? (l.biz === "biz" ? ' <span class="chip biz">事業</span>' : ' <span class="chip life">生活</span>') : "";
+    return a ? accChip(a) + (multi ? ` <span class="num muted">${yen(l.amount)}</span>` : "") + tag : "";
   };
   const fd = state.fieldsById[vo.fieldId];
   let html = "";
@@ -1643,7 +1650,7 @@ function voucherRows(vo, alt, check) {
       <td>${chipOf(credits[i])}</td>
       ${first ? `<td class="mg"${n > 1 ? ` rowspan="${n}"` : ""}>${fd ? `<span class="fd"><b>${esc(fd.no)}</b>${esc(hk(fd.name))}</span>` : ""}</td>
       <td class="mg"${n > 1 ? ` rowspan="${n}"` : ""}>${esc(hk(vo._partyName || partyLabel(vo.partyId)))}</td>` : ""}
-      <td class="memo">${esc(hk([...new Set([debits[i] && debits[i].memo, credits[i] && credits[i].memo].filter(Boolean))].join(" ／ ")))}${first && vo.late ? ` <span class="chip late">後日記帳 ${esc(fmtMD(vo.entryDate))}</span>` : ""}${first ? kindChip(vo) : ""}${(() => { const l = [debits[i], credits[i]].find((x) => x && x.biz === "biz" && ["expense", "revenue"].includes((state.accountsById[x.accId] || {}).kind)); return l ? ' <span class="chip biz">事業</span>' : ""; })()}</td>
+      <td class="memo">${esc(hk([...new Set([debits[i] && debits[i].memo, credits[i] && credits[i].memo].filter(Boolean))].join(" ／ ")))}${first && vo.late ? ` <span class="chip late">後日記帳 ${esc(fmtMD(vo.entryDate))}</span>` : ""}${first ? kindChip(vo) : ""}${first && mixed && vo.kind !== "alloc" ? ' <span class="chip kind kind-alloc">按分</span>' : ""}${mixed || vo.kind === "alloc" ? "" : (() => { const l = [debits[i], credits[i]].find((x) => x && x.biz === "biz" && ["expense", "revenue"].includes((state.accountsById[x.accId] || {}).kind)); return l ? ' <span class="chip biz">事業</span>' : ""; })()}</td>
       <td class="amt num ${isRev ? "inc" : ""}">${first ? (isRev ? "+" : "") + yen(total) : ""}</td>
       <td class="mk">${first ? esc(vo.mark || "") : ""}</td>
     </tr>`;
@@ -1689,14 +1696,15 @@ function drawList() {
       const wd = new Date(curDate + "T00:00:00").getDay();
       const wdc = wd === 6 ? "sat" : wd === 0 ? "sun" : "";
       const m = (n) => (n < 0 ? `¥-${yen(-n)}` : `¥${yen(n)}`), sg = (n) => (n > 0 ? `+¥${yen(n)}` : n < 0 ? `¥-${yen(-n)}` : "¥0");
+      const cl = (n, f, c) => (n < 0 ? `<span class="${c}">${f(n)}</span>` : f(n));
       const incTxt = `収入 ${m(g.inc)}${g.inc > 0 && g.incBiz !== g.inc ? `（内事業 ${m(g.incBiz)}）` : ""}`;
       html += `<tr class="day" data-date="${esc(curDate)}"><td colspan="10"><div class="dh dh1"><span class="d num">${esc(fmtMD(curDate))}</span>
         <span class="wd ${wdc}">${WD[wd]}</span>
         <span>支出 ${m(g.out)}（内事業 ${m(g.outBiz)}）</span>
         <span>${incTxt}</span>
         <span class="note">${day.length}件</span>
-        <span>収支 <span class="${net < 0 ? "hl-neg" : ""}">${sg(net)}（内事業 ${sg(netBiz)}）</span></span>
-        <span class="cum">累計収支 <span class="${g.cum < 0 ? "hl-cneg" : ""}">${sg(g.cum)}（内事業 ${sg(g.cumBiz)}）</span></span></div></td></tr>`;
+        <span>収支 ${cl(net, sg, "hl-neg")}（内事業 ${cl(netBiz, sg, "hl-neg")}）</span>
+        <span class="cum">累計収支 ${cl(g.cum, sg, "hl-cneg")}（内事業 ${cl(g.cumBiz, sg, "hl-cneg")}）</span></div></td></tr>`;
       altIdx = 0;
     }
     if (!bandDone && isMonthEndVoucher(vo)) { bandDone = true; html += `<tr class="mebandrow"><td colspan="10"><div class="meband">── 月次決算 ──</div></td></tr>`; altIdx = 0; }
@@ -1704,6 +1712,15 @@ function drawList() {
     altIdx++;
   });
   if (!list.length) html = `<tr><td colspan="10" class="empty">この月度の仕訳はまだありません。</td></tr>`;
+  else if (dayAgg.size) {
+    const T = { out: 0, outBiz: 0, inc: 0, incBiz: 0 }; let last = null;
+    [...dayAgg.keys()].sort().forEach((d) => { const g = dayAgg.get(d); T.out += g.out; T.outBiz += g.outBiz; T.inc += g.inc; T.incBiz += g.incBiz; last = g; });
+    const m = (n) => (n < 0 ? `¥-${yen(-n)}` : `¥${yen(n)}`), sg = (n) => (n > 0 ? `+¥${yen(n)}` : n < 0 ? `¥-${yen(-n)}` : "¥0");
+    const cl = (n) => (n < 0 ? `<span class="hl-cneg">${sg(n)}</span>` : sg(n));
+    html += `<tr class="mtot"><td colspan="10"><div class="dh dh1 tot"><span class="d">${esc(state.month)}月度 合計</span><span class="note">${state.vouchers.length}件</span>
+      <span>支出合計 ${m(T.out)}（内事業 ${m(T.outBiz)}）</span><span>収入合計 ${m(T.inc)}（内事業 ${m(T.incBiz)}）</span>
+      <span class="cum">累計収支 ${cl(last.cum)}（内事業 ${cl(last.cumBiz)}）</span></div></td></tr>`;
+  }
   $("vbody").innerHTML = html;
   if (pendingScroll) {
     const k = pendingScroll; pendingScroll = null;

@@ -533,8 +533,11 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 /* 日別の見出し（1行）：色は金額の部分だけ */
 .dh.dh1 { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; gap: 12px; font-size: 13px; }
 .dh.dh1 .cum { margin-left: auto; }
-.hl-neg { background: #fbd5da; border-radius: 10px; padding: 1px 8px; }
-.hl-cneg { background: #d63b4b; color: #fff; border-radius: 10px; padding: 1px 8px; }
+.hl-neg { color: #ec3f93; }
+.hl-cneg { color: #b00018; font-weight: 600; }
 /* 事業・按分の色付け（直近の記帳のうす青とは別の色） */
 #vbody.tint tr.bizrow:not(.sel):not(.touched) td { background: #e4f3e8; }
 #vbody.tint tr.alcrow:not(.sel):not(.touched) td { background: #ece6f7; }
+.tbl tr.mtot td { background: #d9d3c4; border-top: 1.5px solid #b9b19c; padding: 8px 12px; cursor: default; }
+.dh.tot .d { font-size: 14px; }
+.chip.life { border-color: #c9c4b4; color: #6b6657; background: #f3f1ea; }
