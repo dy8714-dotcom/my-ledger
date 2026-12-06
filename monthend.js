@@ -1,20 +1,20 @@
 // 月末（手順I3）：金融資産の評価替え
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I25";
-import { pendingDrafts } from "./assets.js?v=0.2I25";
-import { monthStatus } from "./recurring.js?v=0.2I25";
-import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I25";
-import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I25";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I26";
+import { pendingDrafts } from "./assets.js?v=0.2I26";
+import { monthStatus } from "./recurring.js?v=0.2I26";
+import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I26";
+import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I26";
 import { doc, getDocs, writeBatch, setDoc, deleteField, serverTimestamp, arrayUnion } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { presetSalary } from "./salary.js?v=0.2I25";
-import { schedule, listBnpl, reloadBnpl } from "./bnpl.js?v=0.2I25";
-import { prepaidList } from "./settle.js?v=0.2I25";
-import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I25";
-import { loadLoans, openPayments } from "./payments.js?v=0.2I25";
-import { pendingForMonth } from "./paycore.js?v=0.2I25";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I25";
-import { renderCheck } from "./check.js?v=0.2I25";
-import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I25";
-import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I25";
+import { presetSalary } from "./salary.js?v=0.2I26";
+import { schedule, listBnpl, reloadBnpl } from "./bnpl.js?v=0.2I26";
+import { prepaidList } from "./settle.js?v=0.2I26";
+import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I26";
+import { loadLoans, openPayments } from "./payments.js?v=0.2I26";
+import { pendingForMonth } from "./paycore.js?v=0.2I26";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I26";
+import { renderCheck } from "./check.js?v=0.2I26";
+import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I26";
+import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I26";
 
 const EVAL_NOS = [26, 27, 28, 29, 30]; // 評価替えの対象（金融資産）
 // 評価益・評価損の科目：仮想通貨＝80/81、そのほか（株）＝82/83
@@ -303,6 +303,7 @@ async function renderClose(view) {
       <button type="button" class="navbtn" id="cl-prev" aria-label="前の月度">◀</button>
       <h2>${esc(month)}月度の月次締め ${closed ? `<span class="chip biz">締め済み</span>` : ""}</h2>
       <button type="button" class="navbtn" id="cl-next" aria-label="次の月度">▶</button>
+      <select id="cl-pick" aria-label="月度を選ぶ">${pickOpts(firstMonth, lastMonth, month, cset)}</select>
     </div>
     <section class="panel">
       <h3><span class="bar"></span>締めのチェックリスト（${esc(month)}月度：${esc(end)}まで）</h3>
@@ -333,6 +334,7 @@ async function renderClose(view) {
     </section>
     ${orderHtml}
     ${closedListHtml(all)}`;
+  $("cl-pick").addEventListener("change", (e) => { me.month = e.target.value; me.date = ""; renderMonthEnd(); });
   $("cl-prev").addEventListener("click", () => { me.month = shiftMonth(month, -1); me.date = ""; renderMonthEnd(); });
   $("cl-next").addEventListener("click", () => { me.month = shiftMonth(month, 1); me.date = ""; renderMonthEnd(); });
   if ($("cl-bk")) {
@@ -441,6 +443,16 @@ function closedListHtml(all) {
 }
 
 
+// 月度の選択肢：いちばん古い記帳の月度から、今月度（または最後の記帳の月度）まで。新しい月を上に並べる
+function pickOpts(first, last, cur, cset) {
+  const nowM = monthOf(ymd(new Date()));
+  let to = mIdx(last) > mIdx(nowM) ? last : nowM;
+  if (mIdx(cur) > mIdx(to)) to = cur;
+  const from = mIdx(first) < mIdx(cur) ? first : cur;
+  const out = [];
+  for (let i = mIdx(to); i >= mIdx(from); i--) { const k = mKey(i); const [y, mm] = k.split("."); out.push(`<option value="${k}"${k === cur ? " selected" : ""}>20${y}年${mm}月度${cset.has(k) ? "（締め済）" : ""}</option>`); }
+  return out.join("");
+}
 // 未払い関係（借入金の返済・未払費用・買掛金）で、その月度までに払うはずなのに払っていないもの
 function payPending(all, month) {
   const a41 = accByNo(41), a40 = accByNo(40);

@@ -529,3 +529,12 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 .simrow input { width: 110px; text-align: right; padding: 5px 7px; border: 1px solid #aaa; border-radius: 6px; font-size: 14px; }
 .simtot { display: flex; justify-content: space-between; padding: 6px 0; border-top: 1px solid #999; font-size: 14px; }
 .gcard h4 { margin: 0 0 6px; font-size: 13px; color: #666; font-weight: 600; }
+
+/* 日別の見出し（1行）：色は金額の部分だけ */
+.dh.dh1 { flex-wrap: nowrap; white-space: nowrap; overflow: hidden; gap: 12px; font-size: 13px; }
+.dh.dh1 .cum { margin-left: auto; }
+.hl-neg { background: #fbd5da; border-radius: 10px; padding: 1px 8px; }
+.hl-cneg { background: #d63b4b; color: #fff; border-radius: 10px; padding: 1px 8px; }
+/* 事業・按分の色付け（直近の記帳のうす青とは別の色） */
+#vbody.tint tr.bizrow:not(.sel):not(.touched) td { background: #e4f3e8; }
+#vbody.tint tr.alcrow:not(.sel):not(.touched) td { background: #ece6f7; }

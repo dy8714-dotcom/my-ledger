@@ -224,7 +224,7 @@ export async function loadAllVouchers() {
   if (cfg.narrow && !state.loadAllOverride && snap && snap.status === "ok") {
     const eq = (state.accounts || []).find((a) => a.no === 98);
     const rows = toList(await getDocs(query(col("vouchers"), where("date", ">=", `${base + 1}-01-01`)))).filter((v) => !v.deleted);
-    const { carryVoucher } = await import("./yearlycore.js?v=0.2I25");
+    const { carryVoucher } = await import("./yearlycore.js?v=0.2I26");
     state.allVouchers = [carryVoucher(snap, state.accountsById, eq ? eq.id : null), ...rows];
     state.narrowInfo = { from: base + 1, base };
   } else {

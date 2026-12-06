@@ -1,11 +1,11 @@
 // 売上帳簿（手順I11j）：売上の記帳（売掛金・前受金・小口現金の自動振り分け）／売掛金の入金／前受金の精算／取引先ごとの設定
-import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I25";
-import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I25";
+import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I26";
+import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I26";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { partyBalancesAuto, partyBalances } from "./settle.js?v=0.2I25";
-import { shiftBusiness } from "./holidays.js?v=0.2I25";
-import { askClosedConfirm } from "./monthend.js?v=0.2I25";
-import { previewTableHtml } from "./entry.js?v=0.2I25";
+import { partyBalancesAuto, partyBalances } from "./settle.js?v=0.2I26";
+import { shiftBusiness } from "./holidays.js?v=0.2I26";
+import { askClosedConfirm } from "./monthend.js?v=0.2I26";
+import { previewTableHtml } from "./entry.js?v=0.2I26";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 const fmtMD = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8, 10), 10)}`;
@@ -581,7 +581,10 @@ export async function renderSalesBanner(el) {
     if (!s || !s.items || !s.items.length) return;
     const list = await loadAllVouchers();
     const today = ymd(new Date());
-    const todo = dueList(list, s.items, today, s.skipKeys || []).filter((d) => !d.done && !d.skipped && d.expected > 0);
+    // 見ている月度に関係するものだけ：入金日がその月度のもの、または今月度で入金日を過ぎてまだ記帳していないもの
+    const cur = monthOf(today), viewM = state.month;
+    const todo = dueList(list, s.items, today, s.skipKeys || []).filter((d) => !d.done && !d.skipped && d.expected > 0)
+      .filter((d) => monthOf(d.pay) === viewM || (viewM === cur && d.pay <= today));
     if (!todo.length || !$("view") || !el.isConnected) return;
     el.hidden = false;
     el.className = "bkbanner rcbanner";
