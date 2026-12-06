@@ -1,18 +1,18 @@
 // 給与シミュレーション（給与タブの中）：手取り → 給与から引く額 → 家族に渡す額。仕訳は作らず、画面に数字を出すだけ
 // 保存先 meta/salarySim = { months:{ "2026-12":{vals,recover,exVals} }, extras:[{id,name,amount}], useLoans }
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I27";
-import { $, esc, yen, ymd, openModal, closeModal, showError } from "./util.js?v=0.2I27";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I28";
+import { $, esc, yen, ymd, openModal, closeModal, showError } from "./util.js?v=0.2I28";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I27";
-import { loadLoans } from "./payments.js?v=0.2I27";
-import { deductForMonth } from "./loancore.js?v=0.2I27";
-import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I27";
+import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I28";
+import { loadLoans } from "./payments.js?v=0.2I28";
+import { deductForMonth } from "./loancore.js?v=0.2I28";
+import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I28";
 
 let YM = "";
 const rid = () => "ex_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
 const keyOfYm = (ym) => `${ym.slice(2, 4)}.${parseInt(ym.slice(5, 7), 10)}`;
 
-async function loadSim() {
+export async function loadSim() {
   const s = await getDoc(doc(col("meta"), "salarySim"));
   state.salarySim = s.exists() ? s.data() : {};
   state.salarySim.months = state.salarySim.months || {};

@@ -1,5 +1,5 @@
 // 借入金・未払費用の計算（画面に依存しない部分）。利息は扱わない（返済額の合計＝借りた額）
-import { mIdx, mKey } from "./monthorder.js?v=0.2I27";
+import { mIdx, mKey } from "./monthorder.js?v=0.2I28";
 
 const rateOf = (l) => Number(l.rate) || 0; // 年利（%）。0なら利息なし
 // 借入額（残高）。入っていなければ、年利0は「毎月×回数」、年利ありは毎月の額と回数から現在価値で出す

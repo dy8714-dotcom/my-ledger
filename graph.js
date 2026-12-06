@@ -1,8 +1,8 @@
 // グラフ：B/S・P/L・C/F を、本帳簿（事業だけ）／マイ帳簿（生活を含む）で、年・月、前年・前月と比べて見る
-import { state, loadAllVouchers, loadAssets } from "./state.js?v=0.2I27";
-import { $, esc, yen, showError } from "./util.js?v=0.2I27";
-import { loadHoncho } from "./honcho.js?v=0.2I27";
-import { periodsOf, myLedgerData, honchoData, keyOf, labelOf, idxOf } from "./graphcore.js?v=0.2I27";
+import { state, loadAllVouchers, loadAssets } from "./state.js?v=0.2I28";
+import { $, esc, yen, showError } from "./util.js?v=0.2I28";
+import { loadHoncho } from "./honcho.js?v=0.2I28";
+import { periodsOf, myLedgerData, honchoData, keyOf, labelOf, idxOf } from "./graphcore.js?v=0.2I28";
 
 const CUR = "#257de0", CMP = "#a9c4e8", POS = "#00b894", NEG = "#ec4647", LIAB = "#f47230", EQ = "#00b894", INK = "#444", GRID = "#e7e7e7";
 const W = 300, H = 210, PL = 8, PR = 8, PT = 18, PB = 30;

@@ -1,19 +1,20 @@
 // 年間の表（I9b）：1月〜12月を横に並べた P/L・試算表（損益）・C/F。印刷は横向き
-import { state, loadAllVouchers } from "./state.js?v=0.2I27";
-import { $, esc, yen, showError } from "./util.js?v=0.2I27";
-import { CATEGORIES } from "./seed.js?v=0.2I27";
-import { computeTrial } from "./trial.js?v=0.2I27";
-import { plCalc, bsAt, ASSET_CATS, LIAB_CATS } from "./statements.js?v=0.2I27";
-import { computeCF, CF_ROWS, cashBalance } from "./cashflow.js?v=0.2I27";
+import { state, loadAllVouchers } from "./state.js?v=0.2I28";
+import { $, esc, yen, showError } from "./util.js?v=0.2I28";
+import { CATEGORIES } from "./seed.js?v=0.2I28";
+import { computeTrial } from "./trial.js?v=0.2I28";
+import { plCalc, bsAt, ASSET_CATS, LIAB_CATS } from "./statements.js?v=0.2I28";
+import { computeCF, CF_ROWS, cashBalance } from "./cashflow.js?v=0.2I28";
+import { simulateYear, loadSimCtx, MODES } from "./simulator.js?v=0.2I28";
 
 const STAGES = [
   [1, "Ⅰ 事業"], [2, "Ⅱ 給与・その他の収入"], [3, "Ⅲ 税金・社会保険"], [4, "Ⅳ 生活費"], [5, "Ⅴ 評価・特別損益"]
 ];
 const GROUPS = [["op", "営業CF（日々のお金の出入り）", "営業CF 計"], ["inv", "投資CF（証券・仮想通貨・固定資産）", "投資CF 計"], ["fin", "財務CF（借入・返済）", "財務CF 計"]];
-const VIEWS = [["pl", "年間P/L"], ["tb", "年間試算表（損益）"], ["cf", "年間C/F"], ["bs", "年間B/S（月末残高）"]];
+const VIEWS = [["pl", "年間P/L"], ["tb", "年間試算表（損益）"], ["cf", "年間C/F"], ["bs", "年間B/S（月末残高）"], ["sim", "シミュレーション"]];
 
 const num = (n) => (n === 0 ? `<span class="muted">・</span>` : (n < 0 ? "-" : "") + yen(Math.abs(n)));
-const yr = () => { if (!state.an) state.an = { year: null, view: "pl", scope: "all" }; if (!state.an.year) state.an.year = parseInt(state.month.split(".")[0], 10); return state.an; };
+const yr = () => { if (!state.an) state.an = { year: null, view: "pl", scope: "all", mode: "confirmed" }; if (!state.an.year) state.an.year = parseInt(state.month.split(".")[0], 10); return state.an; };
 const mIdx = (y, m) => y * 12 + m; // m = 0..11
 
 export async function renderAnnual() {
@@ -22,6 +23,7 @@ export async function renderAnnual() {
   try { list = await loadAllVouchers(); }
   catch (err) { showError("仕訳の読み込みに失敗しました：" + (err.code || err.message)); return; }
   if (state.tab !== "annual") return;
+  if (yr().view === "sim") { try { state.simCtx = await loadSimCtx(list); } catch (err) { showError("予定の読み込みに失敗しました：" + (err.code || err.message)); } }
   draw(list);
 }
 
@@ -129,10 +131,33 @@ function buildBS(list, y) {
   return { rows };
 }
 
+// シミュレーション：実績の月は記帳済みの数字、これからの月は予定の数字
+function buildSim(list, y, mode) {
+  const ctx = { ...state.simCtx, list, accountsById: state.accountsById, mode };
+  const ms = simulateYear(ctx, y).months;
+  const fut = (name) => ms.map((m) => (m.actual ? 0 : m.lines[name] || 0));
+  const rows = [];
+  rows.push(`<tr class="sub"><td class="an-l">区分</td>${ms.map((m) => `<td class="r">${m.actual ? "実績" : "予定"}</td>`).join("")}<td></td></tr>`);
+  const ln = (label, vals) => { if (vals.some((v) => v)) rows.push(rowHtml(row(label, vals))); };
+  rows.push(grpHtml("収入"));
+  ln("事業の入金予定（売掛金）", fut("事業の入金予定（売掛金）")); ln("事業収入（平均）", fut("事業収入（平均）")); ln("給与の手取り", fut("給与の手取り"));
+  rows.push(rowHtml(row("収入 計（実績の月は、記帳した収入の合計）", ms.map((m) => m.income), "sub")));
+  rows.push(grpHtml("支出"));
+  ln("家族へ渡す生活費", fut("家族へ渡す生活費")); ln("給与から引く額（住民税など）", fut("給与から引く額（住民税など）")); ln("事業の定期支払い", fut("事業の定期支払い"));
+  ln("未払費用・買掛金の支払い", fut("未払費用・買掛金の支払い")); ln("後払いの引き落とし", fut("後払いの引き落とし")); ln("事業の経費（平均）", fut("事業の経費（平均）"));
+  rows.push(rowHtml(row("支出 計（実績の月は、記帳した費用の合計）", ms.map((m) => m.expense), "sub")));
+  rows.push(rowHtml(row("借入金の返済", ms.map((m) => m.loan))));
+  rows.push(rowHtml(row("現預金の増減", ms.map((m) => m.delta), "sub")));
+  rows.push(rowHtml(row("月末の現預金", ms.map((m) => m.end), "tot", ms[11].end)));
+  const notes = ms.filter((m) => m.note).map((m) => `${m.key}：${m.note}`);
+  const cmp = MODES.map(([k, n]) => `${n}：${yen(simulateYear({ ...ctx, mode: k }, y).months[11].end)}円`).join("　／　");
+  return { rows, extra: `<p class="note">年末の現預金の見込み（事業の見方を変えた場合）　${esc(cmp)}</p>${notes.length ? `<p class="note">⚠ ${esc(notes.join("、"))}（給与シミュレーションに数字を保存してください）</p>` : ""}<p class="note">灰色の「実績」は記帳済みの数字、「予定」は、給与シミュレーション・借入の返済・未払費用・後払い・事業の定期支払いなど、分かっているものから出した数字です。実績の月の「現預金の増減」は、資産の購入などを含む実際の増減なので、収入・支出・返済の計算と合わないことがあります。</p>` };
+}
+
 function draw(list) {
   const a = yr();
   const y = a.year;
-  const built = a.view === "pl" ? buildPL(list, y, a.scope) : a.view === "tb" ? buildTB(list, y, a.scope) : a.view === "cf" ? buildCF(list, y) : buildBS(list, y);
+  const built = a.view === "sim" ? buildSim(list, y, a.mode) : a.view === "pl" ? buildPL(list, y, a.scope) : a.view === "tb" ? buildTB(list, y, a.scope) : a.view === "cf" ? buildCF(list, y) : buildBS(list, y);
   const scoped = a.view === "pl" || a.view === "tb";
   const title = VIEWS.find((v) => v[0] === a.view)[1];
   $("view").innerHTML = `
@@ -142,6 +167,7 @@ function draw(list) {
       <button type="button" class="navbtn" id="an-next" aria-label="次の年">▶</button>
       <span class="spacer"></span>
       <div class="seg" id="an-view">${VIEWS.map(([k, n]) => `<button type="button" data-v="${k}" class="${a.view === k ? "on" : ""}">${n}</button>`).join("")}</div>
+      ${a.view === "sim" ? `<div class="seg" id="an-mode">${MODES.map(([k, n]) => `<button type="button" data-m="${k}" class="${a.mode === k ? "on" : ""}">${n}</button>`).join("")}</div>` : ""}
       ${scoped ? `<div class="seg" id="an-scope">${[["all", "全体"], ["biz", "事業だけ"], ["life", "生活だけ"]].map(([k, n]) => `<button type="button" data-s="${k}" class="${a.scope === k ? "on" : ""}">${n}</button>`).join("")}</div>` : ""}
       <button type="button" class="sub" id="an-csv">CSV</button>
       <button type="button" class="sub" id="an-print">印刷（横向き）</button>
@@ -149,11 +175,13 @@ function draw(list) {
     <section class="panel nopad"><div class="tablewrap"><table class="tbl an">
       <thead><tr><th class="an-l">${esc(title)}</th>${Array.from({ length: 12 }, (_, i) => `<th class="r">${i + 1}月</th>`).join("")}<th class="r">${a.view === "cf" ? "年 合計" : a.view === "bs" ? "年末" : "合計"}</th></tr></thead>
       <tbody>${built.rows.join("")}</tbody></table></div></section>
-    <p class="note">${a.view === "bs" ? "各月の月末時点の残高です。右端の「年末」は12月末の残高です。" : a.view === "cf" ? "月末の現金・預金の「合計」欄は、その年の12月末の残高です。" : "金額は、収益はプラス・経費もプラスで表します（P/Lの見方と同じです）。"}　数字がない（・）月は動きがありません。</p>`;
+    ${built.extra || ""}
+    <p class="note">${a.view === "sim" ? "" : a.view === "bs" ? "各月の月末時点の残高です。右端の「年末」は12月末の残高です。" : a.view === "cf" ? "月末の現金・預金の「合計」欄は、その年の12月末の残高です。" : "金額は、収益はプラス・経費もプラスで表します（P/Lの見方と同じです）。"}　数字がない（・）月は動きがありません。</p>`;
   $("view").dataset.orient = "landscape";
   $("an-prev").addEventListener("click", () => { a.year--; draw(list); });
   $("an-next").addEventListener("click", () => { a.year++; draw(list); });
-  $("an-view").addEventListener("click", (e) => { const b = e.target.closest("button[data-v]"); if (b) { a.view = b.dataset.v; draw(list); } });
+  $("an-view").addEventListener("click", async (e) => { const b = e.target.closest("button[data-v]"); if (!b) return; a.view = b.dataset.v; if (a.view === "sim" && !state.simCtx) { try { state.simCtx = await loadSimCtx(list); } catch (err) { showError("予定の読み込みに失敗しました：" + (err.code || err.message)); return; } } draw(list); });
+  if (a.view === "sim") $("an-mode").addEventListener("click", (e) => { const b = e.target.closest("button[data-m]"); if (b) { a.mode = b.dataset.m; draw(list); } });
   if (scoped) $("an-scope").addEventListener("click", (e) => { const b = e.target.closest("button[data-s]"); if (b) { a.scope = b.dataset.s; draw(list); } });
   $("an-print").addEventListener("click", () => window.print());
   $("an-csv").addEventListener("click", () => {
