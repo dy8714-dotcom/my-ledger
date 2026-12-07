@@ -1,23 +1,25 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I30";
-import { downloadFullBackup } from "./backup.js?v=0.2I30";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I30";
-import { printSelectedOnly } from "./print.js?v=0.2I30";
-import { renderSideBal } from "./sidebal.js?v=0.2I30";
-import { renderSideBud } from "./sidebud.js?v=0.2I30";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I30";
-import { renderRecBanner } from "./recurring.js?v=0.2I30";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I30";
-import { askClosedConfirm } from "./monthend.js?v=0.2I30";
-import { isClosed } from "./state.js?v=0.2I30";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I31";
+import { downloadFullBackup } from "./backup.js?v=0.2I31";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I31";
+import { printSelectedOnly } from "./print.js?v=0.2I31";
+import { renderSideBal } from "./sidebal.js?v=0.2I31";
+import { renderSideBud } from "./sidebud.js?v=0.2I31";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I31";
+import { sameAsLast } from "./inputhist.js?v=0.2I31";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I31";
+import { renderRecBanner } from "./recurring.js?v=0.2I31";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I31";
+import { askClosedConfirm } from "./monthend.js?v=0.2I31";
+import { isClosed } from "./state.js?v=0.2I31";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I30";
-import { candidates, relevantNos } from "./settle.js?v=0.2I30";
-import { createCombo } from "./combo.js?v=0.2I30";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I30";
+  from "./util.js?v=0.2I31";
+import { candidates, relevantNos } from "./settle.js?v=0.2I31";
+import { createCombo } from "./combo.js?v=0.2I31";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I31";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I30";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I31";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -158,6 +160,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       <button type="button" class="primary" data-k="save">${isEdit ? "保存" : "登録"}</button>
       <label class="remember" data-k="mewrap" title="月末の日付の仕訳に、チェックを入れると、一覧の「月次決算」の帯の下に並びます"><input type="checkbox" data-k="me"> 月次決算の仕訳</label>
       <label class="remember" data-k="rememberwrap" hidden><input type="checkbox" data-k="remember"> <span data-k="rememberlabel"></span></label>
+      ${isEdit ? "" : '<button type="button" class="sub" data-k="same" title="直前に登録した仕訳と同じ内容を入力欄に入れます（登録はまだしません）">前回と同じ仕訳</button>'}
       <button type="button" class="sub" data-k="addline">＋ 行を追加</button>
       ${isEdit ? "" : '<button type="button" class="sub" data-k="preview">プレビュー</button>'}
       ${isEdit ? "" : '<button type="button" class="sub" data-k="park" title="入力途中の内容を、あとで続きから入力できるように保存します">一時保存</button>'}
@@ -171,6 +174,9 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
   const q = (k) => root.querySelector(`[data-k="${k}"]`);
   const dateEl = q("date"), seqEl = q("seq"), taxEl = q("tax"), memoEl = q("memo");
   const meEl = q("me"), meWrap = q("mewrap");
+  const pickInto = (el) => (x) => { el.value = String(x); el.dispatchEvent(new Event("input", { bubbles: true })); el.focus(); };
+  attachHist(memoEl.closest(".in"), "memo", { fid: () => (typeof field !== "undefined" && field.getValue().id) || "", pick: pickInto(memoEl) });
+  attachHist(q("amount").closest(".in"), "amt", { pick: pickInto(q("amount")) });
   if (voucher && voucher.kind && voucher.kind !== "monthend") meWrap.hidden = true; // 自動で作った仕訳は、種別で決まる
   else if (voucher && voucher.kind === "monthend") meEl.checked = true;
   const amountEl = q("amount"), markEl = q("mark"), msgEl = q("msg"), saveBtn = q("save");
@@ -570,6 +576,13 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     lineFocus(r, "acc");
   }));
   if (!isEdit) q("preview").addEventListener("click", preview);
+  if (!isEdit) q("same").addEventListener("click", async () => {
+    const h = await loadInputHist();
+    if (!h.last) return msg("前回登録した仕訳が、まだありません。");
+    restore({ ...h.last, date: dateEl.value || defaultDate(), recId: "" });
+    msg("前回と同じ内容を入れました（日付は今の日付のままです）。直したいところを直して、「登録」を押してください。");
+    amountEl.focus(); amountEl.select();
+  });
   if (!isEdit) q("clear").addEventListener("click", () => { msgEl.textContent = ""; resetForNext(); });
   root.addEventListener("keydown", (e) => {
     if (e.ctrlKey && e.key === "ArrowDown") { e.preventDefault(); addLine(); }
@@ -793,6 +806,21 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     });
   }
 
+  function askDupConfirm(anchorEl) {
+    return new Promise((resolve) => {
+      const box = document.createElement("div");
+      box.className = "askbox";
+      box.innerHTML = `<p><strong>前回登録した仕訳と、日付・科目・金額・摘要などがすべて同じです。</strong>このまま登録しますか？</p>
+        <div class="actions"><button type="button" class="primary" data-c="no">戻って直す</button><button type="button" class="sub" data-c="yes">このまま登録</button></div>`;
+      anchorEl.insertAdjacentElement("afterend", box);
+      const done = (v) => { document.removeEventListener("keydown", onKey, true); box.remove(); resolve(v); };
+      const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(false); } };
+      document.addEventListener("keydown", onKey, true);
+      box.addEventListener("click", (e) => { const b = e.target.closest("button[data-c]"); if (b) done(b.dataset.c === "yes"); });
+      box.querySelector('[data-c="no"]').focus();
+    });
+  }
+
   async function save() {
     msg("");
     const date = dateEl.value;
@@ -805,6 +833,16 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     applyBiz(lines);
     const pv = party.getValue();
     const fv = field.getValue().id || "";
+    const snap = isEdit ? null : serialize(); // 履歴と「前回と同じ仕訳」のための控え
+    if (!isEdit) {
+      const h = await loadInputHist();
+      if (sameAsLast(h, snap)) {
+        saveBtn.disabled = true;
+        const go = await askDupConfirm(saveBtn.parentElement);
+        saveBtn.disabled = false;
+        if (!go) return;
+      }
+    }
     // 空欄の確認：分野が空、または 売掛金・仮払金・未払費用・借入金 があるのに取引先が空のとき
     {
       const kinds = lines.map((l) => state.accountsById[l.accId]).filter(Boolean);
@@ -933,6 +971,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       if (monthOf(date) !== state.month && !isEdit) state.month = monthOf(date); // 別の月度に記帳したら、その月度を表示する
       state.touched = { id, isEdit }; // 直前に記帳・修正した仕訳（一覧で色を付ける）
       if (state.tab === "entry") pendingScroll = isEdit ? "top" : "bottom"; // 修正は一覧の一番上へ、新規は一番下へ
+      if (!isEdit) recordInput(lines, fv, date, snap).catch((e) => console.error("[入力の履歴]", e));
       await loadVouchers();
       if (isEdit) { if (onSaved) onSaved(); }
       else {

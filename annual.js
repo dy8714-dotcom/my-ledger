@@ -1,11 +1,11 @@
 // 年間の表（I9b）：1月〜12月を横に並べた P/L・試算表（損益）・C/F。印刷は横向き
-import { state, loadAllVouchers } from "./state.js?v=0.2I30";
-import { $, esc, yen, showError } from "./util.js?v=0.2I30";
-import { CATEGORIES } from "./seed.js?v=0.2I30";
-import { computeTrial } from "./trial.js?v=0.2I30";
-import { plCalc, bsAt, ASSET_CATS, LIAB_CATS } from "./statements.js?v=0.2I30";
-import { computeCF, CF_ROWS, cashBalance } from "./cashflow.js?v=0.2I30";
-import { simulateYear, loadSimCtx, MODES } from "./simulator.js?v=0.2I30";
+import { state, loadAllVouchers } from "./state.js?v=0.2I31";
+import { $, esc, yen, showError } from "./util.js?v=0.2I31";
+import { CATEGORIES } from "./seed.js?v=0.2I31";
+import { computeTrial } from "./trial.js?v=0.2I31";
+import { plCalc, bsAt, ASSET_CATS, LIAB_CATS } from "./statements.js?v=0.2I31";
+import { computeCF, CF_ROWS, cashBalance } from "./cashflow.js?v=0.2I31";
+import { simulateYear, loadSimCtx, MODES } from "./simulator.js?v=0.2I31";
 
 const STAGES = [
   [1, "Ⅰ 事業"], [2, "Ⅱ 給与・その他の収入"], [3, "Ⅲ 税金・社会保険"], [4, "Ⅳ 生活費"], [5, "Ⅴ 評価・特別損益"]

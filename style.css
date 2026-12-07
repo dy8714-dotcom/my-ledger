@@ -591,3 +591,16 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 @media print { #sidebud { display: none !important; } }
 .bdpast { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e0dccf; font-size: 12px; color: #666; }
 .bdpast b { display: block; font-size: 14px; font-weight: 600; color: #222; }
+
+/* 入力の履歴・よく使う（手順J19） */
+.hbar { position: absolute; top: -2px; right: 0; display: flex; gap: 4px; z-index: 2; }
+.hbtn { font: inherit; font-size: 11px; padding: 1px 8px; border: 1px solid #cfc9bc; background: #fff; border-radius: 6px; cursor: pointer; color: #3b4250; }
+.hbtn.on { background: #e6f1fb; border-color: #8fb4e3; color: #1a4fb5; }
+.hdd { position: absolute; z-index: 30; top: 100%; right: 0; width: 300px; max-height: 316px; overflow-y: auto; background: #fff; border: 1px solid #cfc9bc; border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.12); font-size: 13px; }
+.hdd .hh { position: sticky; top: 0; background: #f1f4f9; color: #55607a; font-size: 11px; padding: 4px 10px; height: 26px; box-sizing: border-box; }
+.hdd .hr { display: flex; align-items: center; gap: 6px; padding: 0 8px 0 10px; height: 29px; box-sizing: border-box; border-bottom: 1px solid #eee; cursor: pointer; }
+.hdd .hr:hover { background: #eaf0fb; }
+.hdd .hr .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hdd .hr small { color: #888; font-size: 11px; }
+.hdd .hi { border: none; background: none; cursor: pointer; font-size: 15px; color: #999; padding: 0 3px; }
+.hdd .hi.st { color: #d09a1f; }
