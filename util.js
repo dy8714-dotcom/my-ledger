@@ -1,5 +1,5 @@
 // 共通の小さな道具
-import { CATEGORY_COLORS } from "./seed.js?v=0.2I29";
+import { CATEGORY_COLORS } from "./seed.js?v=0.2I30";
 
 export const $ = (id) => document.getElementById(id);
 

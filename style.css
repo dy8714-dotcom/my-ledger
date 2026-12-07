@@ -589,3 +589,5 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 #sidebud .sbr2 .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 1850px) { #sidebud { display: none; } }
 @media print { #sidebud { display: none !important; } }
+.bdpast { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 8px; padding-top: 8px; border-top: 1px dashed #e0dccf; font-size: 12px; color: #666; }
+.bdpast b { display: block; font-size: 14px; font-weight: 600; color: #222; }

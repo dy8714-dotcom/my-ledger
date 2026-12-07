@@ -1,21 +1,21 @@
 // 設定画面（科目・分野の台帳）
-import { state, col, loadAll, loadParties } from "./state.js?v=0.2I29";
-import { $, esc, norm, hk, showError } from "./util.js?v=0.2I29";
+import { state, col, loadAll, loadParties } from "./state.js?v=0.2I30";
+import { $, esc, norm, hk, showError } from "./util.js?v=0.2I30";
 import { doc, setDoc, writeBatch, serverTimestamp, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { SEED_ACCOUNTS, SEED_FIELDS, CATEGORIES, CATEGORY_COLORS, KIND_LABELS, sideOf }
-  from "./seed.js?v=0.2I29";
-import { db } from "./state.js?v=0.2I29";
-import { renderImport } from "./importer.js?v=0.2I29";
-import { renderDeleted } from "./deleted.js?v=0.2I29";
-import { renderAssets } from "./assets.js?v=0.2I29";
-import { renderBackup } from "./backup.js?v=0.2I29";
-import { renderBizMove } from "./bizmove.js?v=0.2I29";
-import { renderBnpl } from "./bnpl.js?v=0.2I29";
-import { renderTickets } from "./tickets.js?v=0.2I29";
-import { renderKinds } from "./kinds.js?v=0.2I29";
-import { renderRecurring } from "./recurring.js?v=0.2I29";
-import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I29";
+  from "./seed.js?v=0.2I30";
+import { db } from "./state.js?v=0.2I30";
+import { renderImport } from "./importer.js?v=0.2I30";
+import { renderDeleted } from "./deleted.js?v=0.2I30";
+import { renderAssets } from "./assets.js?v=0.2I30";
+import { renderBackup } from "./backup.js?v=0.2I30";
+import { renderBizMove } from "./bizmove.js?v=0.2I30";
+import { renderBnpl } from "./bnpl.js?v=0.2I30";
+import { renderTickets } from "./tickets.js?v=0.2I30";
+import { renderKinds } from "./kinds.js?v=0.2I30";
+import { renderRecurring } from "./recurring.js?v=0.2I30";
+import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I30";
 
 // ---------- 設定画面 ----------
 export function renderSettings() {

@@ -110,3 +110,13 @@ export function expenseVouchers(vouchers, accountsById, cfg) {
     return { v, amt, excluded: !!(cfg.excluded || {})[v.id] };
   }).filter((x) => x.amt !== 0).sort((a, b) => Math.abs(b.amt) - Math.abs(a.amt));
 }
+
+// 過去の使用額：直前の3か月と、直前12か月の平均（記帳のあった月だけで割る）
+export function pastUsage(cfg, all, accountsById, month, shift) {
+  const keys = Array.from({ length: 12 }, (_, i) => shift(month, -(i + 1)));
+  const modeOf = (id) => { const it = cfg.items.find((x) => x.accId === id); return it ? it.mode : "life"; };
+  const per = keys.map((k) => { const vs = (all || []).filter((v) => v.month === k && !v.deleted); return { k, has: vs.length > 0, by: spentByAcc(vs, accountsById, cfg, modeOf), tot: totalSpent(vs, accountsById, cfg) }; });
+  const n = Math.max(1, per.filter((p) => p.has).length);
+  const pack = (get) => ({ m: per.slice(0, 3).map((p) => get(p)), avg: Math.round(per.reduce((t, p) => t + get(p), 0) / n) });
+  return { keys: keys.slice(0, 3), range: [keys[11], keys[0]], n, total: pack((p) => p.tot), of: (accId) => pack((p) => p.by[accId] || 0) };
+}

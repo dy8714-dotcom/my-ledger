@@ -1,9 +1,9 @@
 // 記帳画面の横に出す、予算のミニ表示。残高表（sidebal.js）と左右が連動して入れ替わる。隠す／表示ができる
-import { state } from "./state.js?v=0.2I29";
-import { esc, yen, hk, ymd } from "./util.js?v=0.2I29";
-import { loadPref as loadBalPref, savePref as saveBalPref } from "./sidebal.js?v=0.2I29";
-import { loadBudget, barHtml } from "./budget.js?v=0.2I29";
-import { buildBudget } from "./budgetcore.js?v=0.2I29";
+import { state } from "./state.js?v=0.2I30";
+import { esc, yen, hk, ymd } from "./util.js?v=0.2I30";
+import { loadPref as loadBalPref, savePref as saveBalPref } from "./sidebal.js?v=0.2I30";
+import { loadBudget, barHtml } from "./budget.js?v=0.2I30";
+import { buildBudget } from "./budgetcore.js?v=0.2I30";
 
 const KEY = "ledger.sideBud";
 const loadHide = () => { try { return !!(JSON.parse(localStorage.getItem(KEY)) || {}).hidden; } catch (e) { return false; } };

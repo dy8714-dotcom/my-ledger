@@ -1,8 +1,8 @@
 // 予算タブ：月ごとの状況／予算の設定（meta/budget）
-import { state, col, fetchMonthVouchers } from "./state.js?v=0.2I29";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, showError } from "./util.js?v=0.2I29";
+import { state, col, fetchMonthVouchers, loadAllVouchers } from "./state.js?v=0.2I30";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, showError } from "./util.js?v=0.2I30";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { buildBudget, normCfg, budgetOf, totalBudget, MODES, daysIn, expenseVouchers } from "./budgetcore.js?v=0.2I29";
+import { buildBudget, pastUsage, normCfg, budgetOf, totalBudget, MODES, daysIn, expenseVouchers } from "./budgetcore.js?v=0.2I30";
 
 export async function loadBudget() {
   if (state.budget) return state.budget;
@@ -35,25 +35,34 @@ export function barHtml(r) {
 const badge = (r) => (r.label ? `<span class="bdbg ${r.st}">${esc(r.label)}</span>` : "");
 const sgn = (n) => (n > 0 ? "+" : n < 0 ? "−" : "") + yen(Math.abs(n));
 
-function rowCard(name, r) {
+const mn = (m) => parseInt(m.split(".")[1], 10) + "月";
+const rng = (m) => { const [y, mm] = m.split("."); return `${y}.${mm}`; };
+function pastHtml(pu, p) {
+  const lab = ["先月", "先々月", "先々々月"];
+  return `<div class="bdpast">${p.m.map((v, i) => `<div>${lab[i]}（${mn(pu.keys[i])}）<b>${yen(v)}</b></div>`).join("")}<div>1年平均（${rng(pu.range[0])}〜${rng(pu.range[1])}）<b>${yen(p.avg)}</b></div></div>`;
+}
+function rowCard(name, r, pastBlock = "") {
   const f = (l, v, cls = "") => `<div>${l}<b class="${cls}">${v}</b></div>`;
   return `<div class="bdcard"><div class="bdh"><span class="n">${esc(name)}</span>${badge(r)}</div>${barHtml(r)}
     <div class="bdmt">${f("予算", yen(r.budget))}${f(`使った額（${r.pct}%）`, yen(r.spent))}${f(r.past ? "残り" : "今日までの目安", r.past ? sgn(r.rest) : yen(r.target))}${r.past ? f("最終", r.rest < 0 ? "超過" : "予算内", r.rest < 0 ? "ng" : "") : f("月末の予測", r.proj === null ? "—" : `${yen(r.proj)}（${sgn(r.proj - r.budget)}）`, r.st === "ng" ? "ng" : "")}</div>
-    ${r.past ? "" : `<div class="bdsub">残り ${yen(r.rest)}${r.perDayLeft !== null ? ` ・ 1日あたり ${yen(r.perDayLeft)}` : ""}${r.avg !== null ? ` ・ ここまでの1日平均 ${yen(r.avg)}` : ""}</div>`}</div>`;
+    ${r.past ? "" : `<div class="bdsub">残り ${yen(r.rest)}${r.perDayLeft !== null ? ` ・ 1日あたり ${yen(r.perDayLeft)}` : ""}${r.avg !== null ? ` ・ ここまでの1日平均 ${yen(r.avg)}` : ""}</div>`}${pastBlock}</div>`;
 }
 
 async function drawStatus(vs) {
   const b = bd(), cfg = state.budget, today = ymd(new Date());
   const res = buildBudget(cfg, vs, state.accountsById, b.month, today);
+  let all = [];
+  try { all = await loadAllVouchers(); } catch (e) { console.error("[過去の使用額]", e); }
+  const pu = pastUsage(cfg, all, state.accountsById, b.month, shiftMonth);
   const t = res.total;
   const cards = t.hasBudget
-    ? `<div class="bdsum">${[["生活費全体の予算", yen(t.budget), ""], ["ここまでに使った額", yen(t.spent), ""], [t.past ? "残り" : "今日までの目安", t.past ? sgn(t.rest) : yen(t.target), ""], [t.past ? "結果" : "月末の予測", t.past ? (t.rest < 0 ? "超過" : "予算内") : t.proj === null ? "—" : yen(t.proj), t.st === "ng" ? "ng" : ""]].map(([l, v, c]) => `<div><span>${l}</span><b class="${c}">${v}</b></div>`).join("")}</div>${t.past ? "" : `<p class="bdsub" style="margin:-4px 0 12px">全体の残り ${yen(t.rest)}${t.perDayLeft !== null ? ` ・ 1日あたり ${yen(t.perDayLeft)}` : ""}${t.avg !== null ? ` ・ ここまでの1日平均 ${yen(t.avg)}` : ""}</p>`}`
+    ? `<div class="bdsum">${[["生活費全体の予算", yen(t.budget), ""], ["ここまでに使った額", yen(t.spent), ""], [t.past ? "残り" : "今日までの目安", t.past ? sgn(t.rest) : yen(t.target), ""], [t.past ? "結果" : "月末の予測", t.past ? (t.rest < 0 ? "超過" : "予算内") : t.proj === null ? "—" : yen(t.proj), t.st === "ng" ? "ng" : ""]].map(([l, v, c]) => `<div><span>${l}</span><b class="${c}">${v}</b></div>`).join("")}</div>${t.past ? "" : `<p class="bdsub" style="margin:-4px 0 12px">全体の残り ${yen(t.rest)}${t.perDayLeft !== null ? ` ・ 1日あたり ${yen(t.perDayLeft)}` : ""}${t.avg !== null ? ` ・ ここまでの1日平均 ${yen(t.avg)}` : ""}</p>`}${`<div class="bdcard" style="margin-top:-2px"><div class="bdh"><span class="n">生活費全体の過去</span></div>${pastHtml(pu, pu.total)}</div>`}`
     : `<p class="note">「予算の設定」で、生活費全体の予算を入れると、ここに合計が出ます。使った額は ${yen(t.spent)} 円です。</p>`;
   const exList = expenseVouchers(vs, state.accountsById, cfg).slice(0, 40);
   const nEx = Object.keys(cfg.excluded).filter((id) => vs.some((v) => v.id === id)).length;
   const vlab = (v) => { const p = state.partiesById[v.partyId]; const m = (v.lines.find((l) => l.memo) || {}).memo || ""; return esc(hk([p ? p.name : "", m].filter(Boolean).join(" "))) || "（メモなし）"; };
   $("bd-body").innerHTML = `${cards}
-    ${res.items.length ? res.items.map((r) => rowCard(accLab(r.acc), r)).join("") : `<p class="note">予算を決めた科目はまだありません。「予算の設定」で科目を追加してください。</p>`}
+    ${res.items.length ? res.items.map((r) => rowCard(accLab(r.acc), r, pastHtml(pu, pu.of(r.acc.id)))).join("") : `<p class="note">予算を決めた科目はまだありません。「予算の設定」で科目を追加してください。</p>`}
     <section class="panel"><h3 class="bdh3">使った額の多い科目（上位${cfg.topN}）<span class="note">　予算を決めていない科目の、${esc(MODES.find((m) => m[0] === (cfg.total.mode || "life"))[1])}の分です</span></h3>
       <table class="tbl bdtop"><tbody>${res.top.map((x) => `<tr><td>${esc(accLab(x.acc))}</td><td class="amt">${yen(x.spent)}</td></tr>`).join("") || `<tr><td class="empty">この月はまだありません。</td></tr>`}</tbody></table></section>
     <details class="panel bdex"${nEx ? " open" : ""}><summary>臨時の支出を予算から除く（${nEx}件を除外中）</summary>
