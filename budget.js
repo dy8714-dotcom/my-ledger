@@ -1,8 +1,8 @@
 // 予算タブ：月ごとの状況／予算の設定（meta/budget）
-import { state, col, fetchMonthVouchers, loadAllVouchers } from "./state.js?v=0.2I32";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, showError } from "./util.js?v=0.2I32";
+import { state, col, fetchMonthVouchers, loadAllVouchers } from "./state.js?v=0.2I33";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, showError } from "./util.js?v=0.2I33";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { buildBudget, pastUsage, normCfg, budgetOf, totalBudget, MODES, daysIn, expenseVouchers } from "./budgetcore.js?v=0.2I32";
+import { buildBudget, pastUsage, normCfg, budgetOf, totalBudget, MODES, daysIn, expenseVouchers } from "./budgetcore.js?v=0.2I33";
 
 export async function loadBudget() {
   if (state.budget) return state.budget;

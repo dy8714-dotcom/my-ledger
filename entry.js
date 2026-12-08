@@ -1,25 +1,25 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I32";
-import { downloadFullBackup } from "./backup.js?v=0.2I32";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I32";
-import { printSelectedOnly } from "./print.js?v=0.2I32";
-import { renderSideBal } from "./sidebal.js?v=0.2I32";
-import { renderSideBud } from "./sidebud.js?v=0.2I32";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I32";
-import { sameAsLast } from "./inputhist.js?v=0.2I32";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I32";
-import { renderRecBanner } from "./recurring.js?v=0.2I32";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I32";
-import { askClosedConfirm } from "./monthend.js?v=0.2I32";
-import { isClosed } from "./state.js?v=0.2I32";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I33";
+import { downloadFullBackup } from "./backup.js?v=0.2I33";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I33";
+import { printSelectedOnly } from "./print.js?v=0.2I33";
+import { renderSideBal } from "./sidebal.js?v=0.2I33";
+import { renderSideBud } from "./sidebud.js?v=0.2I33";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I33";
+import { sameAsLast } from "./inputhist.js?v=0.2I33";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I33";
+import { renderRecBanner } from "./recurring.js?v=0.2I33";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I33";
+import { askClosedConfirm } from "./monthend.js?v=0.2I33";
+import { isClosed } from "./state.js?v=0.2I33";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I32";
-import { candidates, relevantNos } from "./settle.js?v=0.2I32";
-import { createCombo } from "./combo.js?v=0.2I32";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I32";
+  from "./util.js?v=0.2I33";
+import { candidates, relevantNos } from "./settle.js?v=0.2I33";
+import { createCombo } from "./combo.js?v=0.2I33";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I33";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I32";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I33";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -970,7 +970,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       state.lastDate = date;
       if (monthOf(date) !== state.month && !isEdit) state.month = monthOf(date); // 別の月度に記帳したら、その月度を表示する
       state.touched = { id, isEdit }; // 直前に記帳・修正した仕訳（一覧で色を付ける）
-      if (state.tab === "entry") pendingScroll = isEdit ? "top" : orderDesc() ? "top0" : "bottom"; // 修正は一覧の一番上へ、新規は古い順なら一番下へ・新しい順なら一番上へ
+      if (state.tab === "entry") pendingScroll = isEdit ? "top" : getSort().key !== "date" ? "top" : orderDesc() ? "top0" : "bottom"; // 修正は一覧の一番上へ、新規は古い順なら一番下へ・新しい順なら一番上へ
       if (!isEdit) recordInput(lines, fv, date, snap).catch((e) => console.error("[入力の履歴]", e));
       await loadVouchers();
       if (isEdit) { if (onSaved) onSaved(); }
@@ -1204,10 +1204,10 @@ export function renderEntry() {
       <div class="tablewrap listwrap${stickyOn() ? " fix" : ""}" id="listwrap">
         <table class="tbl">
           <thead><tr>
-            <th class="chk"><input type="checkbox" id="sel-all" aria-label="表示中の仕訳をすべて選ぶ" title="表示中をすべて選ぶ／外す"></th><th>伝番</th><th>税率</th><th>借方</th><th>貸方</th><th>分野</th><th>取引先</th><th>摘要</th><th class="amt">金額</th><th>印</th>
+            <th class="chk"><input type="checkbox" id="sel-all" aria-label="表示中の仕訳をすべて選ぶ" title="表示中をすべて選ぶ／外す"></th><th data-sort="date" data-base="伝番" title="押すと日付の順（古い順・新しい順）">伝番</th><th>税率</th><th data-sort="debit" data-base="借方" title="押すと借方の科目の順">借方</th><th data-sort="credit" data-base="貸方" title="押すと貸方の科目の順">貸方</th><th data-sort="field" data-base="分野" title="押すと分野の順">分野</th><th data-sort="party" data-base="取引先" title="押すと取引先の順">取引先</th><th data-sort="memo" data-base="摘要" title="押すと摘要の順">摘要</th><th class="amt" data-sort="amount" data-base="金額" title="押すと金額の順">金額</th><th>印</th>
           </tr></thead>
           <tbody id="vbody"></tbody>
-          <tfoot><tr><th class="chk"></th><th>伝番</th><th>税率</th><th>借方</th><th>貸方</th><th>分野</th><th>取引先</th><th>摘要</th><th class="amt">金額</th><th>印</th></tr></tfoot>
+          <tfoot><tr><th class="chk"></th><th data-sort="date" data-base="伝番">伝番</th><th>税率</th><th data-sort="debit" data-base="借方">借方</th><th data-sort="credit" data-base="貸方">貸方</th><th data-sort="field" data-base="分野">分野</th><th data-sort="party" data-base="取引先">取引先</th><th data-sort="memo" data-base="摘要">摘要</th><th class="amt" data-sort="amount" data-base="金額">金額</th><th>印</th></tr></tfoot>
         </table>
       </div>
       <div class="listnav" id="nav-bottom">${listNavHtml()}</div>
@@ -1215,6 +1215,7 @@ export function renderEntry() {
     </section>`;
   $("m-prev").addEventListener("click", () => changeMonth(-1));
   $("m-next").addEventListener("click", () => changeMonth(1));
+  $("listwrap").addEventListener("click", (e) => { const th = e.target.closest("th[data-sort]"); if (th) clickSort(th.dataset.sort); });
   $("m-jump").addEventListener("change", (e) => { if (e.target.value) gotoMonth(e.target.value); });
   $("m-print").addEventListener("click", () => window.print());
   $("list-q").addEventListener("input", drawList);
@@ -1313,14 +1314,35 @@ function setSticky(on) {
   if (lw) lw.classList.toggle("fix", on);
   document.querySelectorAll("input[data-sticky]").forEach((c) => { c.checked = on; });
 }
-const ORDER_KEY = "ledger.listOrder";
-const orderDesc = () => { try { return localStorage.getItem(ORDER_KEY) === "desc"; } catch (e) { return false; } };
-const orderLabel = () => (orderDesc() ? "並び順：新しい順 ⇅" : "並び順：古い順 ⇅");
-function setOrder(desc) {
-  try { localStorage.setItem(ORDER_KEY, desc ? "desc" : "asc"); } catch (e) { /* 保存できなくても動く */ }
-  drawList();
-  const env = scrollEnv(); env.top = 0;
+// 一覧の並び：日付（古い順／新しい順）か、借方・貸方・分野・取引先・摘要・金額。端末に覚える
+const SORT_KEY = "ledger.listSort", DATEDIR_KEY = "ledger.listOrder";
+const SORTS = { date: "日付", debit: "借方", credit: "貸方", field: "分野", party: "取引先", memo: "摘要", amount: "金額" };
+function getSort() {
+  try { const o = JSON.parse(localStorage.getItem(SORT_KEY)); if (o && SORTS[o.key]) return { key: o.key, dir: o.dir === "desc" ? "desc" : "asc" }; } catch (e) { /* 初期値へ */ }
+  try { return { key: "date", dir: localStorage.getItem(DATEDIR_KEY) === "desc" ? "desc" : "asc" }; } catch (e) { return { key: "date", dir: "asc" }; }
 }
+function putSort(o) {
+  try { localStorage.setItem(SORT_KEY, JSON.stringify(o)); if (o.key === "date") localStorage.setItem(DATEDIR_KEY, o.dir); } catch (e) { /* 保存できなくても動く */ }
+}
+const orderDesc = () => { const o = getSort(); return o.key === "date" && o.dir === "desc"; };
+const orderLabel = () => { const o = getSort(); return o.key === "date" ? (o.dir === "desc" ? "並び順：新しい順 ⇅" : "並び順：古い順 ⇅") : `並び順：${SORTS[o.key]}順${o.dir === "desc" ? "（降順）" : ""} ⇅`; };
+function resortTo(o) { putSort(o); drawList(); const env = scrollEnv(); env.top = 0; }
+function clickSort(key) { // 見出しを押す：同じ項目なら昇順・降順を入れ替え、別の項目なら切り替える
+  const o = getSort();
+  resortTo(o.key === key ? { key, dir: o.dir === "asc" ? "desc" : "asc" } : { key, dir: key === "amount" ? "desc" : "asc" });
+}
+// 並べ替えの材料：k＝並べる値、none＝その項目が空、g＝まとまりの印、label＝帯に出す名前
+function sortInfo(vo, key) {
+  if (key === "debit" || key === "credit") {
+    const l = vo.lines.find((x) => x.side === key), a = l && state.accountsById[l.accId];
+    return a ? { k: a.no, g: a.id, label: `${a.no} ${hk(a.name)}` } : { k: 0, none: true, g: "_", label: "（科目なし）" };
+  }
+  if (key === "field") { const f = state.fieldsById[vo.fieldId]; return f ? { k: f.no, g: f.id, label: `${f.no} ${hk(f.name)}` } : { k: 0, none: true, g: "_", label: "分野なし" }; }
+  if (key === "party") { const p = state.partiesById[vo.partyId]; return p ? { k: norm(p.kana || p.name), g: p.id, label: hk(p.name) } : { k: "", none: true, g: "_", label: "取引先なし" }; }
+  if (key === "memo") { const m = ((vo.lines.find((l) => (l.memo || "").trim()) || {}).memo || "").trim(); return { k: norm(m), none: !m, g: "" , label: "" }; }
+  return { k: vo.lines.filter((l) => l.side === "debit").reduce((t, l) => t + l.amount, 0), g: "", label: "" };
+}
+const GROUPED = ["debit", "credit", "field", "party"];
 function listNavHtml() {
   return `<button type="button" class="sub" data-nav="order" title="一覧の並びを、古い順と新しい順で切り替えます（新しい順なら、直近の仕訳が入力欄のすぐ下に来ます）">${orderLabel()}</button>
     <button type="button" class="sub" data-nav="top">⇈ 一番上へ</button>
@@ -1330,7 +1352,12 @@ function listNavHtml() {
     <select data-jump aria-label="日付を選んで移動"><option value="">日付を選んで移動…</option></select>
     <label class="note"><input type="checkbox" data-sticky ${stickyOn() ? "checked" : ""}> 見出しを固定</label>`;
 }
-function drawJumpOptions(list) {
+function drawJumpOptions(list, groups) {
+  if (groups) { // 日付の並びでないときは、まとまり（帯）へ移動する
+    const o = groups.length ? `<option value="">まとまりを選んで移動…</option>` + groups.map((g, i) => `<option value="g:${i}">${esc(g.label)}（${g.n}件）</option>`).join("") : `<option value="">（この並びでは、日付の移動は使えません）</option>`;
+    document.querySelectorAll("select[data-jump]").forEach((s) => { s.innerHTML = o; });
+    return;
+  }
   const days = [];
   list.forEach((vo) => { const last = days[days.length - 1]; if (last && last.date === vo.date) last.n++; else days.push({ date: vo.date, n: 1 }); });
   const opts = `<option value="">日付を選んで移動…</option>` + days.map((d) => {
@@ -1362,9 +1389,9 @@ function scrollEnv() {
   };
 }
 function navGo(act) {
-  if (act === "order") { setOrder(!orderDesc()); return; }
+  if (act === "order") { const o = getSort(); resortTo({ key: "date", dir: o.key === "date" ? (o.dir === "desc" ? "asc" : "desc") : (localStorage.getItem(DATEDIR_KEY) === "desc" ? "desc" : "asc") }); return; }
   const env = scrollEnv();
-  const rows = [...document.querySelectorAll("#vbody tr.day, #vbody tr.v1")]; // 日付の帯と、仕訳の先頭行だけを区切りにする
+  const rows = [...document.querySelectorAll("#vbody tr.day, #vbody tr.grp, #vbody tr.v1")]; // 日付・まとまりの帯と、仕訳の先頭行だけを区切りにする
   if (act === "top") { env.top = 0; return; }
   if (act === "bottom") { env.top = env.max; return; }
   const pos = rows.map((r) => env.posOf(r));
@@ -1381,6 +1408,7 @@ function navGo(act) {
 }
 function jumpToDate(date) {
   if (!date) return;
+  if (date.startsWith("g:")) { const tr = document.querySelector(`#vbody tr.grp[data-gi="${date.slice(2)}"]`); if (tr) scrollScroll(tr); return; }
   const tr = document.querySelector(`#vbody tr.day[data-date="${date}"]`);
   if (!tr) return;
   scrollScroll(tr);
@@ -1715,9 +1743,26 @@ function drawList() {
   const qv = norm($("list-q").value).trim();
   // 同じ日の中で、普通の記帳を先に、月次決算の仕訳をあとに並べる（月次決算のあとで普通の記帳を足しても、帯の上に入る）
   const list = state.vouchers.filter((vo) => (!qv || voucherText(vo).includes(qv)) && advMatch(vo)).map((vo, i) => ({ vo, i })).sort((a, b) => (a.vo.date < b.vo.date ? -1 : a.vo.date > b.vo.date ? 1 : (isMonthEndVoucher(a.vo) ? 1 : 0) - (isMonthEndVoucher(b.vo) ? 1 : 0) || a.i - b.i)).map((x) => x.vo);
-  const desc = orderDesc();
-  const shown = desc ? [...list].reverse() : list; // 新しい順のときは、日付も日の中の並びも逆にする
+  const sort = getSort(), desc = sort.dir === "desc", byDate = sort.key === "date";
+  let shown = list, groups = null;
+  if (byDate) { if (desc) shown = [...list].reverse(); } // 新しい順のときは、日付も日の中の並びも逆にする
+  else {
+    const idx = new Map(list.map((v, i) => [v, i])), info = new Map(list.map((v) => [v, sortInfo(v, sort.key)]));
+    shown = [...list].sort((a, b) => {
+      const x = info.get(a), y = info.get(b);
+      if (x.none !== y.none) return x.none ? 1 : -1; // 空のものは、昇順でも降順でも最後
+      let c = x.k < y.k ? -1 : x.k > y.k ? 1 : 0;
+      if (c && desc) c = -c;
+      return c || idx.get(a) - idx.get(b); // 同じなら日付順
+    });
+    if (GROUPED.includes(sort.key)) {
+      groups = [];
+      shown.forEach((v) => { const i = info.get(v); let g = groups[groups.length - 1]; if (!g || g.g !== i.g) { g = { g: i.g, label: i.label, n: 0, sum: 0 }; groups.push(g); } g.n++; g.sum += v.lines.filter((l) => l.side === "debit").reduce((t, l) => t + l.amount, 0); });
+    }
+  }
   curList = shown;
+  document.querySelectorAll("#listwrap th[data-sort]").forEach((th) => { th.textContent = th.dataset.base + (th.dataset.sort === sort.key ? (sort.dir === "asc" ? " ▲" : " ▼") : ""); });
+  let gi = -1;
   document.querySelectorAll('button[data-nav="order"]').forEach((b) => { b.textContent = orderLabel(); });
   let bandDone = false;
   for (const id of [...sel]) if (!state.vouchers.some((x) => x.id === id)) sel.delete(id);
@@ -1740,8 +1785,13 @@ function drawList() {
   });
   { let c = 0, cb = 0; [...dayAgg.keys()].sort().forEach((d) => { const g = dayAgg.get(d); c += g.inc - g.out; cb += g.incBiz - g.outBiz; g.cum = c; g.cumBiz = cb; }); }
   { const vb = $("vbody"); if (vb) vb.classList.toggle("tint", tintOn()); }
-  shown.forEach((vo) => {
-    if (vo.date !== curDate) {
+  shown.forEach((vo, vi) => {
+    if (groups && (vi === 0 || sortInfo(shown[vi - 1], sort.key).g !== sortInfo(vo, sort.key).g)) {
+      const g = groups[++gi];
+      html += `<tr class="grp" data-gi="${gi}"><td colspan="10"><div class="dh dh1 gh"><span class="d">${esc(g.label)}</span><span class="note">${g.n}件</span><span class="cum">合計 ¥${yen(g.sum)}</span></div></td></tr>`;
+      altIdx = 0;
+    }
+    if (byDate && vo.date !== curDate) {
       curDate = vo.date;
       const day = list.filter((x) => x.date === curDate);
       const g = dayAgg.get(curDate) || { out: 0, outBiz: 0, inc: 0, incBiz: 0, cum: 0, cumBiz: 0 };
@@ -1760,7 +1810,7 @@ function drawList() {
         <span class="cum">累計収支 ${cl(g.cum, sg, "hl-cneg")}（内事業 ${cl(g.cumBiz, sg, "hl-cneg")}）</span></div></td></tr>`;
       altIdx = 0;
     }
-    if (!bandDone && isMonthEndVoucher(vo)) { bandDone = true; html += `<tr class="mebandrow"><td colspan="10"><div class="meband">── 月次決算 ──</div></td></tr>`; altIdx = 0; }
+    if (byDate && !bandDone && isMonthEndVoucher(vo)) { bandDone = true; html += `<tr class="mebandrow"><td colspan="10"><div class="meband">── 月次決算 ──</div></td></tr>`; altIdx = 0; }
     html += voucherRows(vo, altIdx % 2 === 1, true);
     altIdx++;
   });
@@ -1786,7 +1836,7 @@ function drawList() {
       if (k === "bottom") env.top = env.max; else if (k === "top0") env.top = 0; else env.top = Math.max(0, env.posOf(tr));
     });
   }
-  drawJumpOptions(shown);
+  drawJumpOptions(shown, byDate ? null : groups || []);
   drawSelBar();
   renderRecBanner($("rec-banner"), (d) => { if (entryApi) entryApi.fill(d); });
   renderSalesBanner($("sales-banner")); // 売掛金の入金のお知らせ（売上帳簿の設定があるときだけ）

@@ -1,12 +1,12 @@
 // 給与シミュレーション（給与タブの中）：手取り → 給与から引く額 → 家族に渡す額。仕訳は作らず、画面に数字を出すだけ
 // 保存先 meta/salarySim = { months:{ "2026-12":{vals,recover,exVals} }, extras:[{id,name,amount}], useLoans }
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I32";
-import { $, esc, yen, ymd, openModal, closeModal, showError } from "./util.js?v=0.2I32";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I33";
+import { $, esc, yen, ymd, openModal, closeModal, showError } from "./util.js?v=0.2I33";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I32";
-import { loadLoans } from "./payments.js?v=0.2I32";
-import { deductForMonth } from "./loancore.js?v=0.2I32";
-import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I32";
+import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I33";
+import { loadLoans } from "./payments.js?v=0.2I33";
+import { deductForMonth } from "./loancore.js?v=0.2I33";
+import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I33";
 
 let YM = "";
 const rid = () => "ex_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);

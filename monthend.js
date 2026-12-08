@@ -1,20 +1,20 @@
 // 月末（手順I3）：金融資産の評価替え
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I32";
-import { pendingDrafts } from "./assets.js?v=0.2I32";
-import { monthStatus } from "./recurring.js?v=0.2I32";
-import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I32";
-import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I32";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I33";
+import { pendingDrafts } from "./assets.js?v=0.2I33";
+import { monthStatus } from "./recurring.js?v=0.2I33";
+import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I33";
+import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I33";
 import { doc, getDocs, writeBatch, setDoc, deleteField, serverTimestamp, arrayUnion } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { presetSalary } from "./salary.js?v=0.2I32";
-import { schedule, listBnpl, reloadBnpl } from "./bnpl.js?v=0.2I32";
-import { prepaidList } from "./settle.js?v=0.2I32";
-import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I32";
-import { loadLoans, openPayments } from "./payments.js?v=0.2I32";
-import { pendingForMonth } from "./paycore.js?v=0.2I32";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I32";
-import { renderCheck } from "./check.js?v=0.2I32";
-import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I32";
-import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I32";
+import { presetSalary } from "./salary.js?v=0.2I33";
+import { schedule, listBnpl, reloadBnpl } from "./bnpl.js?v=0.2I33";
+import { prepaidList } from "./settle.js?v=0.2I33";
+import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I33";
+import { loadLoans, openPayments } from "./payments.js?v=0.2I33";
+import { pendingForMonth } from "./paycore.js?v=0.2I33";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I33";
+import { renderCheck } from "./check.js?v=0.2I33";
+import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I33";
+import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I33";
 
 const EVAL_NOS = [26, 27, 28, 29, 30]; // 評価替えの対象（金融資産）
 // 評価益・評価損の科目：仮想通貨＝80/81、そのほか（株）＝82/83

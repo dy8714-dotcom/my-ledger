@@ -604,3 +604,9 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 .hdd .hr small { color: #888; font-size: 11px; }
 .hdd .hi { border: none; background: none; cursor: pointer; font-size: 15px; color: #999; padding: 0 3px; }
 .hdd .hi.st { color: #d09a1f; }
+
+/* 一覧の並べ替え（手順J21） */
+.tbl th[data-sort] { cursor: pointer; user-select: none; }
+.tbl th[data-sort]:hover { background: #3b4c6b; }
+.tbl tr.grp td { background: #e4e9f3; padding: 6px 12px; border-right: none; border-bottom: 1px solid #c9d1e3; cursor: default; }
+.tbl tr.grp .gh .d { font-weight: bold; }
