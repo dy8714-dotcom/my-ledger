@@ -1,9 +1,9 @@
 // 本帳簿（手順J1）：仕訳帳・総勘定元帳・試算表・科目の対応表・償却資産・期首繰越
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I31";
-import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I31";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I32";
+import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I32";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { EXP_ROWS, DEFAULT_CUSTOM, MAX_CUSTOM, MISC, REV_ROWS, NONE, FIRST_YEAR, DEFAULT_MAP, DEFAULT_OPEN, TREAT, BS_ORDER,
-  customRows, expenseRows, plOf, salesDetail, deprTable, bsOf, circOf, kindOf, treatOf, defaultTreat, deprOfYear, isBizAsset, rowFor, computeYear, ledgerOf, buildEntries } from "./honchocore.js?v=0.2I31";
+  customRows, expenseRows, plOf, salesDetail, deprTable, bsOf, circOf, kindOf, treatOf, defaultTreat, deprOfYear, isBizAsset, rowFor, computeYear, ledgerOf, buildEntries } from "./honchocore.js?v=0.2I32";
 
 const SUBS = [["journal", "仕訳帳"], ["ledger", "総勘定元帳"], ["trial", "試算表"], ["pl", "損益計算書"], ["forms", "決算書（入力用）"], ["map", "科目の対応表"], ["assets", "償却資産"], ["open", "期首繰越"]];
 

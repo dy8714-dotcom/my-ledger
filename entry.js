@@ -1,25 +1,25 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I31";
-import { downloadFullBackup } from "./backup.js?v=0.2I31";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I31";
-import { printSelectedOnly } from "./print.js?v=0.2I31";
-import { renderSideBal } from "./sidebal.js?v=0.2I31";
-import { renderSideBud } from "./sidebud.js?v=0.2I31";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I31";
-import { sameAsLast } from "./inputhist.js?v=0.2I31";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I31";
-import { renderRecBanner } from "./recurring.js?v=0.2I31";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I31";
-import { askClosedConfirm } from "./monthend.js?v=0.2I31";
-import { isClosed } from "./state.js?v=0.2I31";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I32";
+import { downloadFullBackup } from "./backup.js?v=0.2I32";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I32";
+import { printSelectedOnly } from "./print.js?v=0.2I32";
+import { renderSideBal } from "./sidebal.js?v=0.2I32";
+import { renderSideBud } from "./sidebud.js?v=0.2I32";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I32";
+import { sameAsLast } from "./inputhist.js?v=0.2I32";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I32";
+import { renderRecBanner } from "./recurring.js?v=0.2I32";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I32";
+import { askClosedConfirm } from "./monthend.js?v=0.2I32";
+import { isClosed } from "./state.js?v=0.2I32";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I31";
-import { candidates, relevantNos } from "./settle.js?v=0.2I31";
-import { createCombo } from "./combo.js?v=0.2I31";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I31";
+  from "./util.js?v=0.2I32";
+import { candidates, relevantNos } from "./settle.js?v=0.2I32";
+import { createCombo } from "./combo.js?v=0.2I32";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I32";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I31";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I32";
 
 // ---------- 候補の作り方 ----------
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -970,7 +970,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       state.lastDate = date;
       if (monthOf(date) !== state.month && !isEdit) state.month = monthOf(date); // 別の月度に記帳したら、その月度を表示する
       state.touched = { id, isEdit }; // 直前に記帳・修正した仕訳（一覧で色を付ける）
-      if (state.tab === "entry") pendingScroll = isEdit ? "top" : "bottom"; // 修正は一覧の一番上へ、新規は一番下へ
+      if (state.tab === "entry") pendingScroll = isEdit ? "top" : orderDesc() ? "top0" : "bottom"; // 修正は一覧の一番上へ、新規は古い順なら一番下へ・新しい順なら一番上へ
       if (!isEdit) recordInput(lines, fv, date, snap).catch((e) => console.error("[入力の履歴]", e));
       await loadVouchers();
       if (isEdit) { if (onSaved) onSaved(); }
@@ -1313,8 +1313,17 @@ function setSticky(on) {
   if (lw) lw.classList.toggle("fix", on);
   document.querySelectorAll("input[data-sticky]").forEach((c) => { c.checked = on; });
 }
+const ORDER_KEY = "ledger.listOrder";
+const orderDesc = () => { try { return localStorage.getItem(ORDER_KEY) === "desc"; } catch (e) { return false; } };
+const orderLabel = () => (orderDesc() ? "並び順：新しい順 ⇅" : "並び順：古い順 ⇅");
+function setOrder(desc) {
+  try { localStorage.setItem(ORDER_KEY, desc ? "desc" : "asc"); } catch (e) { /* 保存できなくても動く */ }
+  drawList();
+  const env = scrollEnv(); env.top = 0;
+}
 function listNavHtml() {
-  return `<button type="button" class="sub" data-nav="top">⇈ 一番上へ</button>
+  return `<button type="button" class="sub" data-nav="order" title="一覧の並びを、古い順と新しい順で切り替えます（新しい順なら、直近の仕訳が入力欄のすぐ下に来ます）">${orderLabel()}</button>
+    <button type="button" class="sub" data-nav="top">⇈ 一番上へ</button>
     <button type="button" class="sub" data-nav="prev">◀ 前へ</button>
     <button type="button" class="sub" data-nav="next">次へ ▶</button>
     <button type="button" class="sub" data-nav="bottom">一番下へ ⇊</button>
@@ -1353,6 +1362,7 @@ function scrollEnv() {
   };
 }
 function navGo(act) {
+  if (act === "order") { setOrder(!orderDesc()); return; }
   const env = scrollEnv();
   const rows = [...document.querySelectorAll("#vbody tr.day, #vbody tr.v1")]; // 日付の帯と、仕訳の先頭行だけを区切りにする
   if (act === "top") { env.top = 0; return; }
@@ -1705,7 +1715,10 @@ function drawList() {
   const qv = norm($("list-q").value).trim();
   // 同じ日の中で、普通の記帳を先に、月次決算の仕訳をあとに並べる（月次決算のあとで普通の記帳を足しても、帯の上に入る）
   const list = state.vouchers.filter((vo) => (!qv || voucherText(vo).includes(qv)) && advMatch(vo)).map((vo, i) => ({ vo, i })).sort((a, b) => (a.vo.date < b.vo.date ? -1 : a.vo.date > b.vo.date ? 1 : (isMonthEndVoucher(a.vo) ? 1 : 0) - (isMonthEndVoucher(b.vo) ? 1 : 0) || a.i - b.i)).map((x) => x.vo);
-  curList = list;
+  const desc = orderDesc();
+  const shown = desc ? [...list].reverse() : list; // 新しい順のときは、日付も日の中の並びも逆にする
+  curList = shown;
+  document.querySelectorAll('button[data-nav="order"]').forEach((b) => { b.textContent = orderLabel(); });
   let bandDone = false;
   for (const id of [...sel]) if (!state.vouchers.some((x) => x.id === id)) sel.delete(id);
   titleEl.textContent = `${state.month}月度の仕訳  ${list.length}件${qv || advCount() ? `（全${state.vouchers.length}件）` : ""}`;
@@ -1727,7 +1740,7 @@ function drawList() {
   });
   { let c = 0, cb = 0; [...dayAgg.keys()].sort().forEach((d) => { const g = dayAgg.get(d); c += g.inc - g.out; cb += g.incBiz - g.outBiz; g.cum = c; g.cumBiz = cb; }); }
   { const vb = $("vbody"); if (vb) vb.classList.toggle("tint", tintOn()); }
-  list.forEach((vo) => {
+  shown.forEach((vo) => {
     if (vo.date !== curDate) {
       curDate = vo.date;
       const day = list.filter((x) => x.date === curDate);
@@ -1751,15 +1764,17 @@ function drawList() {
     html += voucherRows(vo, altIdx % 2 === 1, true);
     altIdx++;
   });
+  let totHtml = "";
   if (!list.length) html = `<tr><td colspan="10" class="empty">この月度の仕訳はまだありません。</td></tr>`;
   else if (dayAgg.size) {
     const T = { out: 0, outBiz: 0, inc: 0, incBiz: 0 }; let last = null;
     [...dayAgg.keys()].sort().forEach((d) => { const g = dayAgg.get(d); T.out += g.out; T.outBiz += g.outBiz; T.inc += g.inc; T.incBiz += g.incBiz; last = g; });
     const m = (n) => (n < 0 ? `¥-${yen(-n)}` : `¥${yen(n)}`), sg = (n) => (n > 0 ? `+¥${yen(n)}` : n < 0 ? `¥-${yen(-n)}` : "¥0");
     const cl = (n) => (n < 0 ? `<span class="hl-cneg">${sg(n)}</span>` : sg(n));
-    html += `<tr class="mtot"><td colspan="10"><div class="dh dh1 tot"><span class="d">${esc(state.month)}月度 合計</span><span class="note">${state.vouchers.length}件</span>
+    totHtml = `<tr class="mtot"><td colspan="10"><div class="dh dh1 tot"><span class="d">${esc(state.month)}月度 合計</span><span class="note">${state.vouchers.length}件</span>
       <span>支出合計 ${m(T.out)}（内事業 ${m(T.outBiz)}）</span><span>収入合計 ${m(T.inc)}（内事業 ${m(T.incBiz)}）</span>
       <span class="cum">累計収支 ${cl(last.cum)}（内事業 ${cl(last.cumBiz)}）</span></div></td></tr>`;
+    html = desc ? totHtml + html : html + totHtml; // 新しい順のときは、月の合計を一番上に
   }
   $("vbody").innerHTML = html;
   if (pendingScroll) {
@@ -1768,10 +1783,10 @@ function drawList() {
       const t = state.touched, tr = t && document.querySelector(`#vbody tr.v1[data-vid="${t.id}"]`);
       if (!tr) return;
       const env = scrollEnv();
-      if (k === "bottom") env.top = env.max; else env.top = Math.max(0, env.posOf(tr));
+      if (k === "bottom") env.top = env.max; else if (k === "top0") env.top = 0; else env.top = Math.max(0, env.posOf(tr));
     });
   }
-  drawJumpOptions(list);
+  drawJumpOptions(shown);
   drawSelBar();
   renderRecBanner($("rec-banner"), (d) => { if (entryApi) entryApi.fill(d); });
   renderSalesBanner($("sales-banner")); // 売掛金の入金のお知らせ（売上帳簿の設定があるときだけ）
