@@ -1,17 +1,17 @@
 // 年間の表（I9b）：1月〜12月を横に並べた P/L・試算表（損益）・C/F。印刷は横向き
-import { state, loadAllVouchers } from "./state.js?v=0.2I33";
-import { $, esc, yen, showError } from "./util.js?v=0.2I33";
-import { CATEGORIES } from "./seed.js?v=0.2I33";
-import { computeTrial } from "./trial.js?v=0.2I33";
-import { plCalc, bsAt, ASSET_CATS, LIAB_CATS } from "./statements.js?v=0.2I33";
-import { computeCF, CF_ROWS, cashBalance } from "./cashflow.js?v=0.2I33";
-import { simulateYear, loadSimCtx, MODES } from "./simulator.js?v=0.2I33";
+import { state, loadAllVouchers } from "./state.js?v=0.2I34";
+import { $, esc, yen, showError } from "./util.js?v=0.2I34";
+import { CATEGORIES } from "./seed.js?v=0.2I34";
+import { computeTrial } from "./trial.js?v=0.2I34";
+import { plCalc, bsAt, ASSET_CATS, LIAB_CATS } from "./statements.js?v=0.2I34";
+import { computeCF, CF_ROWS, cashBalance } from "./cashflow.js?v=0.2I34";
+import { simulateYear, simulateMonth, loadSimCtx, MODES } from "./simulator.js?v=0.2I34";
 
 const STAGES = [
   [1, "Ⅰ 事業"], [2, "Ⅱ 給与・その他の収入"], [3, "Ⅲ 税金・社会保険"], [4, "Ⅳ 生活費"], [5, "Ⅴ 評価・特別損益"]
 ];
 const GROUPS = [["op", "営業CF（日々のお金の出入り）", "営業CF 計"], ["inv", "投資CF（証券・仮想通貨・固定資産）", "投資CF 計"], ["fin", "財務CF（借入・返済）", "財務CF 計"]];
-const VIEWS = [["pl", "年間P/L"], ["tb", "年間試算表（損益）"], ["cf", "年間C/F"], ["bs", "年間B/S（月末残高）"], ["sim", "シミュレーション"]];
+const VIEWS = [["pl", "年間P/L"], ["tb", "年間試算表（損益）"], ["cf", "年間C/F"], ["bs", "年間B/S（月末残高）"], ["sim", "シミュレーション"], ["simm", "月別の予定"]];
 
 const num = (n) => (n === 0 ? `<span class="muted">・</span>` : (n < 0 ? "-" : "") + yen(Math.abs(n)));
 const yr = () => { if (!state.an) state.an = { year: null, view: "pl", scope: "all", mode: "confirmed" }; if (!state.an.year) state.an.year = parseInt(state.month.split(".")[0], 10); return state.an; };
@@ -23,7 +23,7 @@ export async function renderAnnual() {
   try { list = await loadAllVouchers(); }
   catch (err) { showError("仕訳の読み込みに失敗しました：" + (err.code || err.message)); return; }
   if (state.tab !== "annual") return;
-  if (yr().view === "sim") { try { state.simCtx = await loadSimCtx(list); } catch (err) { showError("予定の読み込みに失敗しました：" + (err.code || err.message)); } }
+  if (yr().view === "sim" || yr().view === "simm") { try { state.simCtx = await loadSimCtx(list); } catch (err) { showError("予定の読み込みに失敗しました：" + (err.code || err.message)); } }
   draw(list);
 }
 
@@ -154,8 +154,60 @@ function buildSim(list, y, mode) {
   return { rows, extra: `<p class="note">年末の現預金の見込み（事業の見方を変えた場合）　${esc(cmp)}</p>${notes.length ? `<p class="note">⚠ ${esc(notes.join("、"))}（給与シミュレーションに数字を保存してください）</p>` : ""}<p class="note">灰色の「実績」は記帳済みの数字、「予定」は、給与シミュレーション・借入の返済・未払費用・後払い・事業の定期支払いなど、分かっているものから出した数字です。実績の月の「現預金の増減」は、資産の購入などを含む実際の増減なので、収入・支出・返済の計算と合わないことがあります。</p>` };
 }
 
+const SAFE_KEY = "ledger.simSafe";
+const safeLine = () => { try { return parseInt(localStorage.getItem(SAFE_KEY), 10) || 0; } catch (e) { return 0; } };
+const md = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8, 10), 10)}`;
+const todayIdxOf = () => { const t = state.simCtx && state.simCtx.today ? state.simCtx.today : new Date().toISOString().slice(0, 10); return parseInt(t.slice(2, 4), 10) * 12 + parseInt(t.slice(5, 7), 10) - 1; };
+
+// 月別の予定：その月の入金・支払いを日付順に並べ、残高の移り変わりと、足りなくなる日の警告を出す
+function drawMonthly(list) {
+  const a = yr();
+  if (a.sm === undefined || a.sm === null) a.sm = todayIdxOf();
+  const idx = a.sm, y = Math.floor(idx / 12), m = (idx % 12) + 1;
+  const ctx = { ...state.simCtx, list, accountsById: state.accountsById, mode: a.mode };
+  const sl = safeLine();
+  const r = simulateMonth(ctx, idx, sl);
+  let body;
+  if (r.actual) body = `<p class="note">${2000 + y}年${m}月は過去の月です。実績は、「シミュレーション」の表や、記帳・C/Fで見られます。</p>`;
+  else {
+    const warn = r.short.length
+      ? `<div class="smwarn ng">${r.short.map((s) => `${md(s.from)}〜${md(s.to)} は、現預金が足りなくなる見込みです（最も少ない日：${md(s.minDate)}、${yen(s.min)}円）。`).join("　")}${r.items.some((x) => x.bal >= 0 && x.date > r.short[r.short.length - 1].from) && !r.short.some((s) => s.to === ctxLast(idx)) ? "その後の入金で戻ります。" : ""}</div>`
+      : sl > 0 && r.min.bal < sl ? `<div class="smwarn wn">マイナスにはなりませんが、${md(r.min.date)} に残高が ${yen(r.min.bal)}円まで減ります（安全ライン ${yen(sl)}円を下回ります）。</div>`
+      : `<div class="smwarn ok">この月は、現預金が足りなくなる日はない見込みです。</div>`;
+    body = `${warn}
+      <div class="smsum"><div><span>${r.cur ? "今日の現預金" : "月初の現預金"}</span><b>${yen(r.start)}円</b></div><div><span>月末（${m}/${new Date(2000 + y, m, 0).getDate()}）の見込み</span><b>${yen(r.end)}円</b></div><div><span>一番少なくなる日</span><b class="${r.min.bal < 0 ? "neg" : ""}">${md(r.min.date)}　${yen(r.min.bal)}円</b></div>
+        <div><span>安全ライン（空なら使わない）</span><b><input type="text" inputmode="numeric" id="sm-safe" value="${sl ? yen(sl) : ""}" placeholder="なし" style="width:110px;text-align:right"> 円</b></div></div>
+      <section class="panel nopad"><div class="tablewrap"><table class="tbl smt"><thead><tr><th>日付</th><th>内容</th><th>区分</th><th class="r">入金</th><th class="r">支払い</th><th class="r">残高</th></tr></thead><tbody>
+        <tr class="smst"><td>${r.cur ? md(ctx.today) : `${m}/1`}</td><td>${r.cur ? "今日までの実績（現預金）" : "月初の現預金（前の月からの続き）"}</td><td></td><td></td><td></td><td class="r">${yen(r.start)}</td></tr>
+        ${r.items.map((x) => `<tr class="${x.neg ? "ng" : x.low ? "lo" : ""}"><td>${md(x.date)}</td><td>${esc(x.name)}</td><td><span class="smty">${esc(x.type)}</span></td><td class="r">${x.kind === "in" ? yen(x.amount) : ""}</td><td class="r">${x.kind !== "in" ? yen(x.amount) : ""}</td><td class="r${x.neg ? " neg" : ""}">${yen(x.bal)}</td></tr>`).join("") || `<tr><td colspan="6" class="empty">この月の予定はありません。</td></tr>`}
+      </tbody></table></div></section>
+      ${r.note ? `<p class="note">⚠ ${esc(r.note)}（給与シミュレーションに数字を保存してください）</p>` : ""}
+      <p class="note">同じ日は、入金を先に数えます。赤い行は残高がマイナスになる日、黄色い行は安全ラインを下回る日です。${a.mode === "confirmed" ? "" : "事業の収入と経費の平均は、日付が決まらないので、月末の1行にまとめています。"}年間の表と同じ材料から出しています。</p>`;
+  }
+  $("view").innerHTML = `
+    <div class="monthbar">
+      <button type="button" class="navbtn" id="sm-prev" aria-label="前の月">◀</button>
+      <h2 style="min-width:230px">${2000 + y}年${m}月のお金の予定</h2>
+      <button type="button" class="navbtn" id="sm-next" aria-label="次の月">▶</button>
+      <button type="button" class="sub" id="sm-now">今月</button>
+      <span class="spacer"></span>
+      <div class="seg" id="an-view">${VIEWS.map(([k, n]) => `<button type="button" data-v="${k}" class="${a.view === k ? "on" : ""}">${n}</button>`).join("")}</div>
+      <div class="seg" id="an-mode">${MODES.map(([k, n]) => `<button type="button" data-m="${k}" class="${a.mode === k ? "on" : ""}">${n}</button>`).join("")}</div>
+    </div>${body}`;
+  $("view").dataset.orient = "portrait";
+  $("sm-prev").onclick = () => { a.sm--; draw(list); };
+  $("sm-next").onclick = () => { a.sm++; draw(list); };
+  $("sm-now").onclick = () => { a.sm = todayIdxOf(); draw(list); };
+  $("an-view").onclick = (e) => { const b = e.target.closest("button[data-v]"); if (b) { a.view = b.dataset.v; draw(list); } };
+  $("an-mode").onclick = (e) => { const b = e.target.closest("button[data-m]"); if (b) { a.mode = b.dataset.m; draw(list); } };
+  const sf = $("sm-safe");
+  if (sf) sf.onchange = () => { const n = parseInt(String(sf.value).normalize("NFKC").replace(/[^\d]/g, ""), 10) || 0; try { localStorage.setItem(SAFE_KEY, String(n)); } catch (e) { /* 保存できなくても動く */ } draw(list); };
+}
+const ctxLast = (idx) => { const y = 2000 + Math.floor(idx / 12), m = (idx % 12) + 1; return `${y}-${String(m).padStart(2, "0")}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`; };
+
 function draw(list) {
   const a = yr();
+  if (a.view === "simm") return drawMonthly(list);
   const y = a.year;
   const built = a.view === "sim" ? buildSim(list, y, a.mode) : a.view === "pl" ? buildPL(list, y, a.scope) : a.view === "tb" ? buildTB(list, y, a.scope) : a.view === "cf" ? buildCF(list, y) : buildBS(list, y);
   const scoped = a.view === "pl" || a.view === "tb";
@@ -173,14 +225,15 @@ function draw(list) {
       <button type="button" class="sub" id="an-print">印刷（横向き）</button>
     </div>
     <section class="panel nopad"><div class="tablewrap"><table class="tbl an">
-      <thead><tr><th class="an-l">${esc(title)}</th>${Array.from({ length: 12 }, (_, i) => `<th class="r">${i + 1}月</th>`).join("")}<th class="r">${a.view === "cf" ? "年 合計" : a.view === "bs" ? "年末" : "合計"}</th></tr></thead>
+      <thead><tr><th class="an-l">${esc(title)}</th>${Array.from({ length: 12 }, (_, i) => `<th class="r"${a.view === "sim" ? ` data-sm="${i}" title="押すと、この月の日ごとの予定を見られます" style="cursor:pointer"` : ""}>${i + 1}月</th>`).join("")}<th class="r">${a.view === "cf" ? "年 合計" : a.view === "bs" ? "年末" : "合計"}</th></tr></thead>
       <tbody>${built.rows.join("")}</tbody></table></div></section>
     ${built.extra || ""}
     <p class="note">${a.view === "sim" ? "" : a.view === "bs" ? "各月の月末時点の残高です。右端の「年末」は12月末の残高です。" : a.view === "cf" ? "月末の現金・預金の「合計」欄は、その年の12月末の残高です。" : "金額は、収益はプラス・経費もプラスで表します（P/Lの見方と同じです）。"}　数字がない（・）月は動きがありません。</p>`;
   $("view").dataset.orient = "landscape";
   $("an-prev").addEventListener("click", () => { a.year--; draw(list); });
   $("an-next").addEventListener("click", () => { a.year++; draw(list); });
-  $("an-view").addEventListener("click", async (e) => { const b = e.target.closest("button[data-v]"); if (!b) return; a.view = b.dataset.v; if (a.view === "sim" && !state.simCtx) { try { state.simCtx = await loadSimCtx(list); } catch (err) { showError("予定の読み込みに失敗しました：" + (err.code || err.message)); return; } } draw(list); });
+  document.querySelectorAll("th[data-sm]").forEach((th) => { th.onclick = () => { a.sm = y * 12 + (+th.dataset.sm); a.view = "simm"; draw(list); }; });
+  $("an-view").addEventListener("click", async (e) => { const b = e.target.closest("button[data-v]"); if (!b) return; a.view = b.dataset.v; if ((a.view === "sim" || a.view === "simm") && !state.simCtx) { try { state.simCtx = await loadSimCtx(list); } catch (err) { showError("予定の読み込みに失敗しました：" + (err.code || err.message)); return; } } draw(list); });
   if (a.view === "sim") $("an-mode").addEventListener("click", (e) => { const b = e.target.closest("button[data-m]"); if (b) { a.mode = b.dataset.m; draw(list); } });
   if (scoped) $("an-scope").addEventListener("click", (e) => { const b = e.target.closest("button[data-s]"); if (b) { a.scope = b.dataset.s; draw(list); } });
   $("an-print").addEventListener("click", () => window.print());

@@ -1,8 +1,8 @@
 // 記帳欄の履歴・よく使うのプルダウンと、設定タブの管理画面
-import { state, col } from "./state.js?v=0.2I33";
-import { $, esc, yen, hk, parseAmount } from "./util.js?v=0.2I33";
+import { state, col } from "./state.js?v=0.2I34";
+import { $, esc, yen, hk, parseAmount } from "./util.js?v=0.2I34";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { normHist, addHistory, memoItems, amtItems, toggleFav, addFav, removeHist, moveFav, CAP } from "./inputhist.js?v=0.2I33";
+import { normHist, addHistory, memoItems, amtItems, toggleFav, addFav, removeHist, moveFav, CAP } from "./inputhist.js?v=0.2I34";
 
 export async function loadInputHist() {
   if (state.inputHist) return state.inputHist;

@@ -1,22 +1,22 @@
 // 設定画面（科目・分野の台帳）
-import { state, col, loadAll, loadParties } from "./state.js?v=0.2I33";
-import { $, esc, norm, hk, showError } from "./util.js?v=0.2I33";
+import { state, col, loadAll, loadParties } from "./state.js?v=0.2I34";
+import { $, esc, norm, hk, showError } from "./util.js?v=0.2I34";
 import { doc, setDoc, writeBatch, serverTimestamp, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { SEED_ACCOUNTS, SEED_FIELDS, CATEGORIES, CATEGORY_COLORS, KIND_LABELS, sideOf }
-  from "./seed.js?v=0.2I33";
-import { db } from "./state.js?v=0.2I33";
-import { renderImport } from "./importer.js?v=0.2I33";
-import { renderDeleted } from "./deleted.js?v=0.2I33";
-import { renderAssets } from "./assets.js?v=0.2I33";
-import { renderBackup } from "./backup.js?v=0.2I33";
-import { renderBizMove } from "./bizmove.js?v=0.2I33";
-import { renderBnpl } from "./bnpl.js?v=0.2I33";
-import { renderTickets } from "./tickets.js?v=0.2I33";
-import { renderInputHistSettings } from "./histui.js?v=0.2I33";
-import { renderKinds } from "./kinds.js?v=0.2I33";
-import { renderRecurring } from "./recurring.js?v=0.2I33";
-import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I33";
+  from "./seed.js?v=0.2I34";
+import { db } from "./state.js?v=0.2I34";
+import { renderImport } from "./importer.js?v=0.2I34";
+import { renderDeleted } from "./deleted.js?v=0.2I34";
+import { renderAssets } from "./assets.js?v=0.2I34";
+import { renderBackup } from "./backup.js?v=0.2I34";
+import { renderBizMove } from "./bizmove.js?v=0.2I34";
+import { renderBnpl } from "./bnpl.js?v=0.2I34";
+import { renderTickets } from "./tickets.js?v=0.2I34";
+import { renderInputHistSettings } from "./histui.js?v=0.2I34";
+import { renderKinds } from "./kinds.js?v=0.2I34";
+import { renderRecurring } from "./recurring.js?v=0.2I34";
+import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I34";
 
 // ---------- 設定画面 ----------
 export function renderSettings() {
