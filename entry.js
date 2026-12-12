@@ -1,28 +1,32 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I35";
-import { downloadFullBackup } from "./backup.js?v=0.2I35";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I35";
-import { printSelectedOnly } from "./print.js?v=0.2I35";
-import { renderSideBal } from "./sidebal.js?v=0.2I35";
-import { renderSideBud } from "./sidebud.js?v=0.2I35";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I35";
-import { savePatterns } from "./patsettings.js?v=0.2I35";
-import { sameAsLast } from "./inputhist.js?v=0.2I35";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I35";
-import { renderRecBanner } from "./recurring.js?v=0.2I35";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I35";
-import { askClosedConfirm } from "./monthend.js?v=0.2I35";
-import { isClosed } from "./state.js?v=0.2I35";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I36";
+import { downloadFullBackup } from "./backup.js?v=0.2I36";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I36";
+import { printSelectedOnly } from "./print.js?v=0.2I36";
+import { renderSideBal } from "./sidebal.js?v=0.2I36";
+import { renderSideBud } from "./sidebud.js?v=0.2I36";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I36";
+import { savePatterns } from "./patsettings.js?v=0.2I36";
+import { sameAsLast } from "./inputhist.js?v=0.2I36";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I36";
+import { renderRecBanner } from "./recurring.js?v=0.2I36";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I36";
+import { askClosedConfirm } from "./monthend.js?v=0.2I36";
+import { isClosed } from "./state.js?v=0.2I36";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I35";
-import { candidates, relevantNos } from "./settle.js?v=0.2I35";
-import { createCombo } from "./combo.js?v=0.2I35";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I35";
+  from "./util.js?v=0.2I36";
+import { candidates, relevantNos } from "./settle.js?v=0.2I36";
+import { createCombo } from "./combo.js?v=0.2I36";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I36";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I35";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I36";
 
 // ---------- 候補の作り方 ----------
+// 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
+const MARK_TIP = { "☆": "☆ 定額：毎月同じ金額の支払い（家賃・保険料など）", "★": "★ 変動：毎月かかるが金額が変わる支払い（電気・ガスなど）", "◆": "◆ 外貨：ドルなど外貨建ての毎月の支払い", "◇": "◇ 年払い：年に1回まとめて払う支払い" };
+const MARK_ALL = "印は定期支払の目印です。\n" + Object.values(MARK_TIP).join("\n") + "\n印を付けた仕訳は、定期支払の「記帳したか」のお知らせや見込みの計算に使われます。";
+
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
 
 function accountItems() {
@@ -125,8 +129,8 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       <div class="in c2 simple"><label>金額</label><input type="text" inputmode="numeric" data-k="amount" class="amt" autocomplete="off"></div>
       <div class="in c2 simple"><label>事業／生活</label>
         <select data-k="biz"><option value="life">生活</option><option value="biz">事業</option><option value="split">按分</option></select></div>
-      <div class="in c1"><label>印</label>
-        <select data-k="mark"><option value="">ー</option><option>☆</option><option>★</option><option>◆</option><option>◇</option></select></div>
+      <div class="in c1"><label title="${MARK_ALL}">印 <span class="note" title="${MARK_ALL}">?</span></label>
+        <select data-k="mark" title="${MARK_ALL}"><option value="" title="印なし（定期支払の目印を付けない）">ー</option>${["☆", "★", "◆", "◇"].map((m) => `<option title="${MARK_TIP[m]}">${m}</option>`).join("")}</select></div>
       <div class="in c3" data-k="viawrap" hidden><label>後払い（41 未払費用のとき）</label><select data-k="via"></select></div>
       <div class="in c3" data-k="bizamtwrap" hidden><label>事業にする側の金額（残りが生活）</label><input type="text" inputmode="numeric" data-k="bizamt" class="amt" autocomplete="off"></div>
       <div class="in c5" data-k="bizmemowrap" hidden><label>生活のほうの摘要（空なら上の摘要と同じ）</label><input type="text" data-k="bizmemo" autocomplete="off"></div>
@@ -756,7 +760,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       <h2>プレビュー（この内容で登録します）</h2>
       <p class="note">${esc(fmtMD(date))}（${WD[wd]}）　借方計 ¥${yen(d)} ／ 貸方計 ¥${yen(d)} ✓　${pv.newName ? `※取引先「${esc(pv.newName)}」は新規登録されます　` : ""}${!rememberWrap.hidden && rememberEl.checked ? "※この形を入力パターンとして覚えます" : ""}</p>
       <div class="tablewrap"><table class="tbl prev">
-        <thead><tr><th>伝番</th><th>税率</th><th>借方</th><th>貸方</th><th>分野</th><th>取引先</th><th>摘要</th><th class="amt">金額</th><th>印</th></tr></thead>
+        <thead><tr><th>伝番</th><th>税率</th><th>借方</th><th>貸方</th><th>分野</th><th>取引先</th><th>摘要</th><th class="amt">金額</th><th title="${MARK_ALL}">印</th></tr></thead>
         <tbody>${dayBand(date)}${voucherRows(vo, false)}</tbody></table></div>
       <div class="actions">
         <button type="button" class="sub" id="pv-back">戻って直す</button>
@@ -1215,10 +1219,10 @@ export function renderEntry() {
       <div class="tablewrap listwrap${stickyOn() ? " fix" : ""}" id="listwrap">
         <table class="tbl">
           <thead><tr>
-            <th class="chk"><input type="checkbox" id="sel-all" aria-label="表示中の仕訳をすべて選ぶ" title="表示中をすべて選ぶ／外す"></th><th data-sort="date" data-base="伝番" title="押すと日付の順（古い順・新しい順）">伝番</th><th>税率</th><th data-sort="debit" data-base="借方" title="押すと借方の科目の順">借方</th><th data-sort="credit" data-base="貸方" title="押すと貸方の科目の順">貸方</th><th data-sort="field" data-base="分野" title="押すと分野の順">分野</th><th data-sort="party" data-base="取引先" title="押すと取引先の順">取引先</th><th data-sort="memo" data-base="摘要" title="押すと摘要の順">摘要</th><th class="amt" data-sort="amount" data-base="金額" title="押すと金額の順">金額</th><th>印</th>
+            <th class="chk"><input type="checkbox" id="sel-all" aria-label="表示中の仕訳をすべて選ぶ" title="表示中をすべて選ぶ／外す"></th><th data-sort="date" data-base="伝番" title="押すと日付の順（古い順・新しい順）">伝番</th><th>税率</th><th data-sort="debit" data-base="借方" title="押すと借方の科目の順">借方</th><th data-sort="credit" data-base="貸方" title="押すと貸方の科目の順">貸方</th><th data-sort="field" data-base="分野" title="押すと分野の順">分野</th><th data-sort="party" data-base="取引先" title="押すと取引先の順">取引先</th><th data-sort="memo" data-base="摘要" title="押すと摘要の順">摘要</th><th class="amt" data-sort="amount" data-base="金額" title="押すと金額の順">金額</th><th title="${MARK_ALL}">印</th>
           </tr></thead>
           <tbody id="vbody"></tbody>
-          <tfoot><tr><th class="chk"></th><th data-sort="date" data-base="伝番">伝番</th><th>税率</th><th data-sort="debit" data-base="借方">借方</th><th data-sort="credit" data-base="貸方">貸方</th><th data-sort="field" data-base="分野">分野</th><th data-sort="party" data-base="取引先">取引先</th><th data-sort="memo" data-base="摘要">摘要</th><th class="amt" data-sort="amount" data-base="金額">金額</th><th>印</th></tr></tfoot>
+          <tfoot><tr><th class="chk"></th><th data-sort="date" data-base="伝番">伝番</th><th>税率</th><th data-sort="debit" data-base="借方">借方</th><th data-sort="credit" data-base="貸方">貸方</th><th data-sort="field" data-base="分野">分野</th><th data-sort="party" data-base="取引先">取引先</th><th data-sort="memo" data-base="摘要">摘要</th><th class="amt" data-sort="amount" data-base="金額">金額</th><th title="${MARK_ALL}">印</th></tr></tfoot>
         </table>
       </div>
       <div class="listnav" id="nav-bottom">${listNavHtml()}</div>
@@ -1533,7 +1537,7 @@ function previewSelected() {
     <h2>選んだ仕訳のプレビュー（${vs.length}件）</h2>
     <p class="note">借方計 ¥${yen(d)} ／ 貸方計 ¥${yen(c)} ${d === c ? "一致 ✓" : "不一致 ⚠"}</p>
     <div class="tablewrap"><table class="tbl prev">
-      <thead><tr><th>伝番</th><th>税率</th><th>借方</th><th>貸方</th><th>分野</th><th>取引先</th><th>摘要</th><th class="amt">金額</th><th>印</th></tr></thead>
+      <thead><tr><th>伝番</th><th>税率</th><th>借方</th><th>貸方</th><th>分野</th><th>取引先</th><th>摘要</th><th class="amt">金額</th><th title="${MARK_ALL}">印</th></tr></thead>
       <tbody>${vs.map((vo, i) => (i === 0 || vs[i - 1].date !== vo.date ? dayBand(vo.date) : "") + voucherRows(vo, i % 2 === 1)).join("")}</tbody></table></div>
     <div class="actions"><button type="button" class="primary" id="pv-close">閉じる</button></div></div>`);
   $("pv-close").addEventListener("click", closeModal);
@@ -1698,7 +1702,7 @@ function voucherText(vo) {
 // 登録前プレビューの表（売上帳簿からも使う）
 export function previewTableHtml(vo) {
   return `<div class="tablewrap"><table class="tbl prev">
-        <thead><tr><th>伝番</th><th>税率</th><th>借方</th><th>貸方</th><th>分野</th><th>取引先</th><th>摘要</th><th class="amt">金額</th><th>印</th></tr></thead>
+        <thead><tr><th>伝番</th><th>税率</th><th>借方</th><th>貸方</th><th>分野</th><th>取引先</th><th>摘要</th><th class="amt">金額</th><th title="${MARK_ALL}">印</th></tr></thead>
         <tbody>${dayBand(vo.date)}${voucherRows(vo, false)}</tbody></table></div>`;
 }
 function dayBand(date) {
@@ -1741,7 +1745,7 @@ function voucherRows(vo, alt, check) {
       <td class="mg"${n > 1 ? ` rowspan="${n}"` : ""}>${esc(hk(vo._partyName || partyLabel(vo.partyId)))}</td>` : ""}
       <td class="memo">${esc(hk([...new Set([debits[i] && debits[i].memo, credits[i] && credits[i].memo].filter(Boolean))].join(" ／ ")))}${first && vo.late ? ` <span class="chip late">後日記帳 ${esc(fmtMD(vo.entryDate))}</span>` : ""}${first ? kindChip(vo) : ""}${first && mixed && vo.kind !== "alloc" ? ' <span class="chip kind kind-alloc">按分</span>' : ""}${mixed || vo.kind === "alloc" ? "" : (() => { const l = [debits[i], credits[i]].find((x) => x && x.biz === "biz" && ["expense", "revenue"].includes((state.accountsById[x.accId] || {}).kind)); return l ? ' <span class="chip biz">事業</span>' : ""; })()}</td>
       <td class="amt num ${isRev ? "inc" : ""}">${first ? (isRev ? "+" : "") + yen(total) : ""}</td>
-      <td class="mk">${first ? esc(vo.mark || "") : ""}</td>
+      <td class="mk"${first && vo.mark ? ` title="${esc(MARK_TIP[vo.mark] || "")}"` : ""}>${first ? esc(vo.mark || "") : ""}</td>
     </tr>`;
   }
   return html;

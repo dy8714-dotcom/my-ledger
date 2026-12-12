@@ -1,23 +1,23 @@
 // 設定画面（科目・分野の台帳）
-import { state, col, loadAll, loadParties } from "./state.js?v=0.2I35";
-import { $, esc, norm, hk, showError } from "./util.js?v=0.2I35";
+import { state, col, loadAll, loadParties } from "./state.js?v=0.2I36";
+import { $, esc, norm, hk, showError } from "./util.js?v=0.2I36";
 import { doc, setDoc, writeBatch, serverTimestamp, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { SEED_ACCOUNTS, SEED_FIELDS, CATEGORIES, CATEGORY_COLORS, KIND_LABELS, sideOf }
-  from "./seed.js?v=0.2I35";
-import { db } from "./state.js?v=0.2I35";
-import { renderImport } from "./importer.js?v=0.2I35";
-import { renderDeleted } from "./deleted.js?v=0.2I35";
-import { renderAssets } from "./assets.js?v=0.2I35";
-import { renderBackup } from "./backup.js?v=0.2I35";
-import { renderBizMove } from "./bizmove.js?v=0.2I35";
-import { renderBnpl } from "./bnpl.js?v=0.2I35";
-import { renderTickets } from "./tickets.js?v=0.2I35";
-import { renderInputHistSettings } from "./histui.js?v=0.2I35";
-import { renderPatSettings } from "./patsettings.js?v=0.2I35";
-import { renderKinds } from "./kinds.js?v=0.2I35";
-import { renderRecurring } from "./recurring.js?v=0.2I35";
-import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I35";
+  from "./seed.js?v=0.2I36";
+import { db } from "./state.js?v=0.2I36";
+import { renderImport } from "./importer.js?v=0.2I36";
+import { renderDeleted } from "./deleted.js?v=0.2I36";
+import { renderAssets } from "./assets.js?v=0.2I36";
+import { renderBackup } from "./backup.js?v=0.2I36";
+import { renderBizMove } from "./bizmove.js?v=0.2I36";
+import { renderBnpl } from "./bnpl.js?v=0.2I36";
+import { renderTickets } from "./tickets.js?v=0.2I36";
+import { renderInputHistSettings } from "./histui.js?v=0.2I36";
+import { renderPatSettings } from "./patsettings.js?v=0.2I36";
+import { renderKinds } from "./kinds.js?v=0.2I36";
+import { renderRecurring } from "./recurring.js?v=0.2I36";
+import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I36";
 
 // ---------- 設定画面 ----------
 export function renderSettings() {

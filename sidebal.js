@@ -1,6 +1,6 @@
 // 記帳画面の横に出す、科目ごとの残高表（手順I12c）。PCの広い画面だけ。残高だけ。左右の移動と、隠す／表示ができる
-import { state, loadAllVouchers } from "./state.js?v=0.2I35";
-import { esc, yen, hk, shiftMonth } from "./util.js?v=0.2I35";
+import { state, loadAllVouchers } from "./state.js?v=0.2I36";
+import { esc, yen, hk, shiftMonth } from "./util.js?v=0.2I36";
 
 const KEY = "ledger.sideBal";
 export const loadPref = () => { try { return { pos: "right", hidden: false, ...(JSON.parse(localStorage.getItem(KEY)) || {}) }; } catch (e) { return { pos: "right", hidden: false }; } };
@@ -41,7 +41,7 @@ export async function renderSideBal() {
     el.innerHTML = `<div class="sbhead"><strong>${esc(month)}月度末の残高</strong>
       <span><button type="button" class="sub" data-sb="move" title="左右を切り替える">${pref.pos === "right" ? "◀ 左へ" : "右へ ▶"}</button> <button type="button" class="sub" data-sb="hide">隠す</button></span></div>
       <div class="sbr sbcol"><span>科目</span><span class="num">残高</span><span class="num">増減</span></div>
-      ${gs.map((g) => `<div class="sbr sbg"><span>${esc(g.cat)} 計</span><span class="num">${yen(g.total)}</span><span class="num">${diffHtml(g.total - g.prevTotal)}</span></div>${g.rows.map((r) => `<div class="sbr" data-acc="${esc(r.acc.id)}"><span class="nm">${esc(r.acc.no)} ${esc(hk(r.acc.name))}</span><span class="num">${yen(r.amt)}</span><span class="num">${diffHtml(r.amt - r.prev)}</span></div>`).join("")}`).join("") || `<p class="note">残高のある科目はありません。</p>`}`;
+      ${gs.map((g) => `<div class="sbr sbg"><span>${esc(g.cat)} 計</span><span class="num${g.total < 0 ? " negbal" : ""}"${g.total < 0 ? ' title="残高がマイナスです（通常はマイナスにならない科目です）"' : ""}>${yen(g.total)}</span><span class="num">${diffHtml(g.total - g.prevTotal)}</span></div>${g.rows.map((r) => `<div class="sbr" data-acc="${esc(r.acc.id)}"><span class="nm">${esc(r.acc.no)} ${esc(hk(r.acc.name))}</span><span class="num${r.amt < 0 ? " negbal" : ""}"${r.amt < 0 ? ' title="残高がマイナスです（通常はマイナスにならない科目です）"' : ""}>${yen(r.amt)}</span><span class="num">${diffHtml(r.amt - r.prev)}</span></div>`).join("")}`).join("") || `<p class="note">残高のある科目はありません。</p>`}`;
   }
   el.onclick = (e) => {
     const b = e.target.closest("button[data-sb]"); if (!b) return;

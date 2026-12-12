@@ -1,12 +1,12 @@
 // 年次決算：年ごとの控え（yearly/{YYYY}）・按分の確認・本帳簿の年の確定（taxYears/{YYYY）・読み込みの絞り込み
-import { state, col, loadEverything, loadYearly, loadAssets, loadClosings, isClosed } from "./state.js?v=0.2I35";
-import { $, esc, yen, showError } from "./util.js?v=0.2I35";
+import { state, col, loadEverything, loadYearly, loadAssets, loadClosings, isClosed } from "./state.js?v=0.2I36";
+import { $, esc, yen, showError } from "./util.js?v=0.2I36";
 import { doc, setDoc, deleteDoc, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { buildYearly, checkYearly, confirmRecord, diffRecord, yearOf } from "./yearlycore.js?v=0.2I35";
-import { computeYear, openingFor } from "./honchocore.js?v=0.2I35";
-import { loadHoncho } from "./honcho.js?v=0.2I35";
-import { allocStatus } from "./alloc.js?v=0.2I35";
-import { makeCopy } from "./backup.js?v=0.2I35";
+import { buildYearly, checkYearly, confirmRecord, diffRecord, yearOf } from "./yearlycore.js?v=0.2I36";
+import { computeYear, openingFor } from "./honchocore.js?v=0.2I36";
+import { loadHoncho } from "./honcho.js?v=0.2I36";
+import { allocStatus } from "./alloc.js?v=0.2I36";
+import { makeCopy } from "./backup.js?v=0.2I36";
 
 const FIRST = 2026;
 async function loadTaxYears() {

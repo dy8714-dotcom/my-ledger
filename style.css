@@ -613,3 +613,7 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 .patbar .patx { border: 0; background: transparent; color: #8a97b5; cursor: pointer; font-size: 14px; margin: 0 6px 0 -4px; padding: 0 4px; }
 .patbar .patx:hover { color: #b00020; }
 .patgrp { margin: 10px 0 14px; }
+.cltbl td { vertical-align: top; }
+.cltbl .cl-det { margin-top: 3px; white-space: normal; line-height: 1.6; }
+.cltbl td.clack { width: 1%; white-space: nowrap; text-align: right; }
+#sidebal .negbal { color: #c0262d; font-weight: 700; }

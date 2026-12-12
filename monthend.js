@@ -1,20 +1,20 @@
 // 月末（手順I3）：金融資産の評価替え
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I35";
-import { pendingDrafts } from "./assets.js?v=0.2I35";
-import { monthStatus } from "./recurring.js?v=0.2I35";
-import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I35";
-import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I35";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I36";
+import { pendingDrafts } from "./assets.js?v=0.2I36";
+import { monthStatus } from "./recurring.js?v=0.2I36";
+import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I36";
+import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I36";
 import { doc, getDocs, writeBatch, setDoc, deleteField, serverTimestamp, arrayUnion } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { presetSalary } from "./salary.js?v=0.2I35";
-import { schedule, listBnpl, reloadBnpl } from "./bnpl.js?v=0.2I35";
-import { prepaidList } from "./settle.js?v=0.2I35";
-import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I35";
-import { loadLoans, openPayments } from "./payments.js?v=0.2I35";
-import { pendingForMonth } from "./paycore.js?v=0.2I35";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I35";
-import { renderCheck } from "./check.js?v=0.2I35";
-import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I35";
-import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I35";
+import { presetSalary } from "./salary.js?v=0.2I36";
+import { schedule, listBnpl, reloadBnpl } from "./bnpl.js?v=0.2I36";
+import { prepaidList } from "./settle.js?v=0.2I36";
+import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I36";
+import { loadLoans, openPayments } from "./payments.js?v=0.2I36";
+import { pendingForMonth } from "./paycore.js?v=0.2I36";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I36";
+import { renderCheck } from "./check.js?v=0.2I36";
+import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I36";
+import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I36";
 
 const EVAL_NOS = [26, 27, 28, 29, 30]; // 評価替えの対象（金融資産）
 // 評価益・評価損の科目：仮想通貨＝80/81、そのほか（株）＝82/83
@@ -278,6 +278,7 @@ async function renderClose(view) {
   const okPre = preList.length === 0;
   const pp = payPending(all, month), okPay = pp.count === 0;
   const ppTxt = [...pp.loans.map((x) => `${x.name} 返済${x.month} ¥${yen(x.amount)}（${mdOf(x.due)}）`), ...pp.accrued.map((x) => `${x.name} ¥${yen(x.amount)}（${x.due ? mdOf(x.due) : "期限未設定"}）`), ...pp.payable.map((x) => `買掛金 ${x.name} ¥${yen(x.amount)}（${mdOf(x.due)}）`)];
+  const ob = ownerBlank(all, month), okOwn = ob.ownOk, okBlank = ob.blankOk;
   const okDep = drafts.length === 0, okEval = evalMiss.length === 0;
   const firstMonth = (() => { const ds = all.filter((v) => !v.deleted && v.date).map((v) => v.date).sort(); return ds.length ? monthOf(ds[0]) : month; })();
   const lastMonth = (() => { const ds = all.filter((v) => !v.deleted && v.date).map((v) => v.date).sort(); return ds.length ? monthOf(ds[ds.length - 1]) : month; })();
@@ -298,9 +299,9 @@ async function renderClose(view) {
   const acks = (closing && closing.acks) || {};
   // 自動で問題なしなら ✓。問題が残っていても、自分で確認して「確認済み」を押した項目は ✓（確認済み）にする
   const mark = (ok, key) => (ok ? `<span class="ok">✓</span>` : key && acks[key] ? `<span class="ok" title="確認済みにしました">✓</span>` : `<span class="ng">⚠</span>`);
-  const ackTd = (ok, key) => (ok || closed ? `<td></td>` : acks[key] ? `<td style="white-space:nowrap"><span class="ok">確認済み</span> <button type="button" class="sub small" data-ack="${key}" data-to="0">取り消す</button></td>` : `<td style="white-space:nowrap"><button type="button" class="sub small" data-ack="${key}" data-to="1" title="別のタイミングで済ませているなど、自分で確認して問題がないとき">確認済み</button></td>`);
-  const ACK_NAMES = { rec: "定期支払の記帳", sal: "給与の記帳", bn: "後払いの引き落とし", pay: "未払い関係の支払い", dep: "月割り償却", eval: "評価替え", adj: "残高合わせ", alc: "按分", neg: "現金・預金のマイナス" };
-  const pend = [[okRec, "rec"], [okSal, "sal"], [okBn, "bn"], [okPay, "pay"], [okDep, "dep"], [okEval, "eval"], [adj.ok, "adj"], [!hasAlloc || alc.ok, "alc"], [okNeg, "neg"]].filter(([ok, k]) => !ok && !acks[k]).map(([, k]) => ACK_NAMES[k]);
+  const ackTd = (ok, key) => (ok || closed ? `<td></td>` : acks[key] ? `<td class="clack"><span class="ok">確認済み</span> <button type="button" class="sub small" data-ack="${key}" data-to="0">取り消す</button></td>` : `<td class="clack"><button type="button" class="sub small" data-ack="${key}" data-to="1" title="別のタイミングで済ませているなど、自分で確認して問題がないとき">確認済み</button></td>`);
+  const ACK_NAMES = { rec: "定期支払の記帳", sal: "給与の記帳", bn: "後払いの引き落とし", pay: "未払い関係の支払い", dep: "月割り償却", eval: "評価替え", adj: "残高合わせ", alc: "按分", neg: "現金・預金のマイナス", own: "事業主貸・事業主借の確認", blank: "取引先なし・分野なしの仕訳" };
+  const pend = [[okRec, "rec"], [okSal, "sal"], [okBn, "bn"], [okPay, "pay"], [okDep, "dep"], [okEval, "eval"], [adj.ok, "adj"], [!hasAlloc || alc.ok, "alc"], [okNeg, "neg"], [okOwn, "own"], [okBlank, "blank"]].filter(([ok, k]) => !ok && !acks[k]).map(([, k]) => ACK_NAMES[k]);
   const changed = closed ? diffBalances(closing.balances, now) : [];
   const ts = (x) => (x && x.toDate ? x.toDate() : x ? new Date(x) : null);
   view.innerHTML = `
@@ -312,18 +313,20 @@ async function renderClose(view) {
     </div>
     <section class="panel">
       <h3><span class="bar"></span>締めのチェックリスト（${esc(month)}月度：${esc(end)}まで）</h3>
-      <div class="tablewrap"><table class="tbl" style="min-width:0"><tbody>
-        <tr><td style="width:40px">${mark(okRec,"rec")}</td><td>定期支払（☆★◇◆）がすべて記帳されている</td><td class="note">${!recSt.length ? "この月度の定期支払はありません" : okRec ? `${recSt.length}件すべて記帳済み` : `未記帳が${recTodo.length}件：${recTodo.map((x) => esc((x.rec.mark || "") + x.rec.name)).join("、")}　<button type="button" class="sub" id="cl-rec-go">記帳画面で確認する</button>`}</td>${ackTd(okRec,"rec")}</tr>
-        <tr><td>${mark(okSal,"sal")}</td><td>給与を入力して、仕訳を作った</td><td class="note">${okSal ? `記帳済み（${esc(salV.date)}）` : `まだありません。<button type="button" class="sub" id="cl-sal-go">給与タブで入力する</button>`}</td>${ackTd(okSal,"sal")}</tr>
-        ${listBnpl().length ? `<tr><td>${mark(okBn,"bn")}</td><td>後払いの引き落としを記帳した</td><td class="note">${okBn ? "この月度の引き落としは記帳済み（または予定なし）" : `未記帳：${bnTodo.map((r) => esc(r.B.name) + " ¥" + yen(r.planned) + "（" + esc(r.due.slice(5).replace("-", "/")) + "）").join("、")}。設定の「後払い」から記帳します`}</td>${ackTd(okBn,"bn")}</tr>` : ""}
-        <tr><td>${mark(okPay,"pay")}</td><td>未払い関係（借入金・未払費用・買掛金）の支払いが済んでいる</td><td class="note">${okPay ? "今月までに払うものはすべて済み" : `未払い${pp.count}件：${ppTxt.map(esc).join("、")}　<button type="button" class="sub" id="cl-pay-go">支払いタブで確認する</button>`}</td>${ackTd(okPay,"pay")}</tr>
-        ${okPre ? "" : `<tr><td><span class="ng">⚠</span></td><td>前受金が残っている（確認のみ）</td><td class="note">${preList.map((r) => esc(hk(r.name)) + " ¥" + yen(r.amt)).join("、")}。次の売上で相殺されるか、売上帳簿の「前受金の精算」で精算します</td></tr>`}
-        <tr><td>${mark(okDep,"dep")}</td><td>月割り償却の仕訳を登録した</td><td class="note">${okDep ? "未計上なし" : `未計上が${drafts.length}件あります（記帳画面の上の「確認する」から登録）`}</td>${ackTd(okDep,"dep")}</tr>
-        <tr><td>${mark(okEval,"eval")}</td><td>金融資産の評価替えをした</td><td class="note">${okEval ? "残高のある科目はすべて入力済み" : `未入力：${evalMiss.map((a) => esc(a.no + a.name)).join("、")}（「評価替え」タブ）`}</td>${ackTd(okEval,"eval")}</tr>
-        <tr><td>${mark(adj.ok,"adj")}</td><td>残高合わせが済んでいる</td><td class="note">${adj.ok ? "対象の科目はすべて済み" : `未済：${adj.todo.map(esc).join("、")}　<button type="button" class="sub" id="cl-adj-go">残高合わせを開く</button>`}</td>${ackTd(adj.ok,"adj")}</tr>
-        ${hasAlloc ? `<tr><td>${mark(alc.ok,"alc")}</td><td>按分が済んでいる</td><td class="note">${alc.ok ? "対象の科目はすべて済み" : `未済：${alc.todo.map(esc).join("、")}　<button type="button" class="sub" id="cl-alc-go">按分を開く</button>`}</td>${ackTd(alc.ok,"alc")}</tr>` : ""}
-        <tr><td>${mark(okNeg,"neg")}</td><td>現金・預金・電子マネーがマイナスになっていない</td><td class="note">${okNeg ? "マイナスの科目なし" : `月末にマイナス：${negCash.map((a) => esc(a.no + a.name) + " ¥" + yen(now[a.id])).join("、")}（チャージなどの記帳漏れがないか確認）`}</td>${ackTd(okNeg,"neg")}</tr>
-        <tr><td>${mark(okBal)}</td><td>貸借が一致している</td><td class="note">借方計 ¥${yen(dr)}／貸方計 ¥${yen(cr)}${bad ? `（借方と貸方が合わない仕訳が${bad}件）` : ""}</td><td></td></tr>
+      <div class="tablewrap"><table class="tbl cltbl" style="min-width:0;width:100%"><tbody>
+        <tr><td style="width:40px">${mark(okRec,"rec")}</td><td>定期支払（☆★◇◆）がすべて記帳されている<div class="note cl-det">${!recSt.length ? "この月度の定期支払はありません" : okRec ? `${recSt.length}件すべて記帳済み` : `未記帳が${recTodo.length}件：${recTodo.map((x) => esc((x.rec.mark || "") + x.rec.name)).join("、")}　<button type="button" class="sub" id="cl-rec-go">記帳画面で確認する</button>`}</div></td>${ackTd(okRec,"rec")}</tr>
+        <tr><td>${mark(okSal,"sal")}</td><td>給与を入力して、仕訳を作った<div class="note cl-det">${okSal ? `記帳済み（${esc(salV.date)}）` : `まだありません。<button type="button" class="sub" id="cl-sal-go">給与タブで入力する</button>`}</div></td>${ackTd(okSal,"sal")}</tr>
+        ${listBnpl().length ? `<tr><td>${mark(okBn,"bn")}</td><td>後払いの引き落としを記帳した<div class="note cl-det">${okBn ? "この月度の引き落としは記帳済み（または予定なし）" : `未記帳：${bnTodo.map((r) => esc(r.B.name) + " ¥" + yen(r.planned) + "（" + esc(r.due.slice(5).replace("-", "/")) + "）").join("、")}。設定の「後払い」から記帳します`}</div></td>${ackTd(okBn,"bn")}</tr>` : ""}
+        <tr><td>${mark(okPay,"pay")}</td><td>未払い関係（借入金・未払費用・買掛金）の支払いが済んでいる<div class="note cl-det">${okPay ? "今月までに払うものはすべて済み" : `未払い${pp.count}件：${ppTxt.map(esc).join("、")}　<button type="button" class="sub" id="cl-pay-go">支払いタブで確認する</button>`}</div></td>${ackTd(okPay,"pay")}</tr>
+        ${okPre ? "" : `<tr><td><span class="ng">⚠</span></td><td>前受金が残っている（確認のみ）<div class="note cl-det">${preList.map((r) => esc(hk(r.name)) + " ¥" + yen(r.amt)).join("、")}。次の売上で相殺されるか、売上帳簿の「前受金の精算」で精算します</td></tr>`}
+        <tr><td>${mark(okDep,"dep")}</td><td>月割り償却の仕訳を登録した<div class="note cl-det">${okDep ? "未計上なし" : `未計上が${drafts.length}件あります（記帳画面の上の「確認する」から登録）`}</div></td>${ackTd(okDep,"dep")}</tr>
+        <tr><td>${mark(okEval,"eval")}</td><td>金融資産の評価替えをした<div class="note cl-det">${okEval ? "残高のある科目はすべて入力済み" : `未入力：${evalMiss.map((a) => esc(a.no + a.name)).join("、")}（「評価替え」タブ）`}</div></td>${ackTd(okEval,"eval")}</tr>
+        <tr><td>${mark(adj.ok,"adj")}</td><td>残高合わせが済んでいる<div class="note cl-det">${adj.ok ? "対象の科目はすべて済み" : `未済：${adj.todo.map(esc).join("、")}　<button type="button" class="sub" id="cl-adj-go">残高合わせを開く</button>`}</div></td>${ackTd(adj.ok,"adj")}</tr>
+        ${hasAlloc ? `<tr><td>${mark(alc.ok,"alc")}</td><td>按分が済んでいる<div class="note cl-det">${alc.ok ? "対象の科目はすべて済み" : `未済：${alc.todo.map(esc).join("、")}　<button type="button" class="sub" id="cl-alc-go">按分を開く</button>`}</div></td>${ackTd(alc.ok,"alc")}</tr>` : ""}
+        <tr><td>${mark(okNeg,"neg")}</td><td>現金・預金・電子マネーがマイナスになっていない<div class="note cl-det">${okNeg ? "マイナスの科目なし" : `月末にマイナス：${negCash.map((a) => esc(a.no + a.name) + " ¥" + yen(now[a.id])).join("、")}（チャージなどの記帳漏れがないか確認）`}</div></td>${ackTd(okNeg,"neg")}</tr>
+        <tr><td>${mark(okOwn,"own")}</td><td>事業主貸・事業主借の動きを確認した（生活と事業のお金のやり取り）<div class="note cl-det">${okOwn ? "この月度は、事業主貸・事業主借の動きはありません" : `事業主貸 ${ob.own.kari.n}件 ${ob.own.kari.sum < 0 ? "−" : ""}¥${yen(Math.abs(ob.own.kari.sum))}／事業主借 ${ob.own.kasi.n}件 ${ob.own.kasi.sum < 0 ? "−" : ""}¥${yen(Math.abs(ob.own.kasi.sum))}（月の動き）。記帳もれ・取り違えがないか見てください`}</div></td>${ackTd(okOwn,"own")}</tr>
+        <tr><td>${mark(okBlank,"blank")}</td><td>取引先なし・分野なしの仕訳を確認した<div class="note cl-det">${okBlank ? `この月度の${ob.total}件は、すべて取引先と分野が入っています` : `取引先なし ${ob.noParty}件／分野なし ${ob.noField}件（この月度の仕訳 ${ob.total}件中）。記帳画面の「絞り込み」で探せます`}</div></td>${ackTd(okBlank,"blank")}</tr>
+        <tr><td>${mark(okBal)}</td><td>貸借が一致している<div class="note cl-det">借方計 ¥${yen(dr)}／貸方計 ¥${yen(cr)}${bad ? `（借方と貸方が合わない仕訳が${bad}件）` : ""}</div></td><td></td></tr>
       </tbody></table></div>
       ${closed && me.justClosed === month ? `<div class="askbox" id="cl-bk"><p><strong>${esc(month)}月度を締めました。</strong>${esc(me.copyNote || "")}いまの全データをバックアップしますか？（おすすめ：Googleドライブ）</p>
         <div class="actions"><button type="button" class="sub" id="cl-bk-no">あとで</button><button type="button" class="primary" id="cl-bk-drive">Googleドライブに保存</button><button type="button" class="sub" id="cl-bk-yes">PCに保存</button></div><p class="note" id="cl-bk-msg"></p></div>` : ""}
@@ -461,6 +464,16 @@ function payPending(all, month) {
   if (!a41 || !a40) return { loans: [], accrued: [], payable: [], count: 0 };
   return pendingForMonth(all, state.loans || [], { accrued: a41.id, payable: a40.id }, month, accrualOpts(), payeeName);
 }
+// 事業主貸・事業主借の動き／取引先なし・分野なしの仕訳の件数（確認用の項目）
+export function ownerBlank(all, month) {
+  const vs = all.filter((v) => v.month === month && !v.deleted);
+  const a91 = accByNo(91), a92 = accByNo(92);
+  const mv = (acc, side) => { let n = 0, sum = 0; vs.forEach((v) => { const ls = (v.lines || []).filter((l) => acc && l.accId === acc.id); if (ls.length) { n++; ls.forEach((l) => { sum += (l.side === side ? 1 : -1) * l.amount; }); } }); return { n, sum }; };
+  const own = { kari: mv(a91, "debit"), kasi: mv(a92, "credit") };
+  const noParty = vs.filter((v) => !v.partyId).length, noField = vs.filter((v) => !v.fieldId).length;
+  return { own, ownOk: own.kari.n === 0 && own.kasi.n === 0, noParty, noField, blankOk: noParty === 0 && noField === 0, total: vs.length };
+}
+
 // 月ごとの「締める前のチェック」（締めの画面と同じ中身。まとめて締めるときに使う）
 function missFor(all, vals, adjCfg, month) {
   const end = lastDayOf(month), miss = [];
@@ -486,6 +499,7 @@ function missFor(all, vals, adjCfg, month) {
   if (evalMiss.length && !acks.eval) miss.push("評価替え");
   if (negCash.length && !acks.neg) miss.push("現金・預金のマイナス");
   if (payPending(all, month).count && !acks.pay) miss.push("未払い関係の支払い");
+  { const ob = ownerBlank(all, month); if (!ob.ownOk && !acks.own) miss.push("事業主貸・事業主借の確認"); if (!ob.blankOk && !acks.blank) miss.push("取引先なし・分野なしの仕訳"); }
   if (!adj.ok && !acks.adj) miss.push("残高合わせ");
   if (hasAlloc && !alc.ok && !acks.alc) miss.push("按分");
   if (!(dr === cr && bad === 0)) miss.push("貸借の一致");
