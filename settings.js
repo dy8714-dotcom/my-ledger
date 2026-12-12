@@ -1,22 +1,23 @@
 // 設定画面（科目・分野の台帳）
-import { state, col, loadAll, loadParties } from "./state.js?v=0.2I34";
-import { $, esc, norm, hk, showError } from "./util.js?v=0.2I34";
+import { state, col, loadAll, loadParties } from "./state.js?v=0.2I35";
+import { $, esc, norm, hk, showError } from "./util.js?v=0.2I35";
 import { doc, setDoc, writeBatch, serverTimestamp, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { SEED_ACCOUNTS, SEED_FIELDS, CATEGORIES, CATEGORY_COLORS, KIND_LABELS, sideOf }
-  from "./seed.js?v=0.2I34";
-import { db } from "./state.js?v=0.2I34";
-import { renderImport } from "./importer.js?v=0.2I34";
-import { renderDeleted } from "./deleted.js?v=0.2I34";
-import { renderAssets } from "./assets.js?v=0.2I34";
-import { renderBackup } from "./backup.js?v=0.2I34";
-import { renderBizMove } from "./bizmove.js?v=0.2I34";
-import { renderBnpl } from "./bnpl.js?v=0.2I34";
-import { renderTickets } from "./tickets.js?v=0.2I34";
-import { renderInputHistSettings } from "./histui.js?v=0.2I34";
-import { renderKinds } from "./kinds.js?v=0.2I34";
-import { renderRecurring } from "./recurring.js?v=0.2I34";
-import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I34";
+  from "./seed.js?v=0.2I35";
+import { db } from "./state.js?v=0.2I35";
+import { renderImport } from "./importer.js?v=0.2I35";
+import { renderDeleted } from "./deleted.js?v=0.2I35";
+import { renderAssets } from "./assets.js?v=0.2I35";
+import { renderBackup } from "./backup.js?v=0.2I35";
+import { renderBizMove } from "./bizmove.js?v=0.2I35";
+import { renderBnpl } from "./bnpl.js?v=0.2I35";
+import { renderTickets } from "./tickets.js?v=0.2I35";
+import { renderInputHistSettings } from "./histui.js?v=0.2I35";
+import { renderPatSettings } from "./patsettings.js?v=0.2I35";
+import { renderKinds } from "./kinds.js?v=0.2I35";
+import { renderRecurring } from "./recurring.js?v=0.2I35";
+import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I35";
 
 // ---------- 設定画面 ----------
 export function renderSettings() {
@@ -31,6 +32,7 @@ export function renderSettings() {
       <button type="button" data-sub="bnpl" class="${state.sub === "bnpl" ? "active" : ""}">後払い</button>
       <button type="button" data-sub="tickets" class="${state.sub === "tickets" ? "active" : ""}">商品券</button>
       <button type="button" data-sub="kinds" class="${state.sub === "kinds" ? "active" : ""}">仕訳の種別</button>
+      <button type="button" data-sub="patterns" class="${state.sub === "patterns" ? "active" : ""}">取引パターン</button>
       <button type="button" data-sub="inputhist" class="${state.sub === "inputhist" ? "active" : ""}">入力の履歴</button>
       <button type="button" data-sub="backup" class="${state.sub === "backup" ? "active" : ""}">バックアップ</button>
       <button type="button" data-sub="import" class="${state.sub === "import" ? "active" : ""}">取り込み</button>
@@ -52,6 +54,7 @@ export function renderSettings() {
   else if (state.sub === "bnpl") renderBnpl();
   else if (state.sub === "tickets") renderTickets();
   else if (state.sub === "kinds") renderKinds();
+  else if (state.sub === "patterns") renderPatSettings();
   else if (state.sub === "inputhist") renderInputHistSettings();
   else if (state.sub === "backup") renderBackup();
   else if (state.sub === "import") renderImport();

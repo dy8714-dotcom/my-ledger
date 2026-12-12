@@ -610,3 +610,6 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 .tbl th[data-sort]:hover { background: #3b4c6b; }
 .tbl tr.grp td { background: #e4e9f3; padding: 6px 12px; border-right: none; border-bottom: 1px solid #c9d1e3; cursor: default; }
 .tbl tr.grp .gh .d { font-weight: bold; }
+.patbar .patx { border: 0; background: transparent; color: #8a97b5; cursor: pointer; font-size: 14px; margin: 0 6px 0 -4px; padding: 0 4px; }
+.patbar .patx:hover { color: #b00020; }
+.patgrp { margin: 10px 0 14px; }

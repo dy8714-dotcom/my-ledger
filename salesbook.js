@@ -1,11 +1,11 @@
 // 売上帳簿（手順I11j）：売上の記帳（売掛金・前受金・小口現金の自動振り分け）／売掛金の入金／前受金の精算／取引先ごとの設定
-import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I34";
-import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I34";
+import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I35";
+import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I35";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { partyBalancesAuto, partyBalances } from "./settle.js?v=0.2I34";
-import { shiftBusiness } from "./holidays.js?v=0.2I34";
-import { askClosedConfirm } from "./monthend.js?v=0.2I34";
-import { previewTableHtml } from "./entry.js?v=0.2I34";
+import { partyBalancesAuto, partyBalances } from "./settle.js?v=0.2I35";
+import { shiftBusiness } from "./holidays.js?v=0.2I35";
+import { askClosedConfirm } from "./monthend.js?v=0.2I35";
+import { previewTableHtml } from "./entry.js?v=0.2I35";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 const fmtMD = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8, 10), 10)}`;
@@ -354,7 +354,7 @@ async function renderSale(body) {
     if (!lines.length) { msg("売上額か現金を入れてください。"); return null; }
     const d = sumSide(lines, "debit"), c = sumSide(lines, "credit");
     if (d !== c) { msg(`借方計と貸方計が一致しません（差額 ¥${yen(Math.abs(d - c))}）。`); return null; }
-    const tax = (accByNo(48) || {}).tax || 0;
+    const tax = (accByNo(48) || {}).tax || 10; // 売上は消費税10%（科目に税率の設定がなくても10%）。小口現金・売掛金などは0（表示は「ー」）
     return { date, lines: lines.map((l) => (l.no === 48 ? { ...l, tax } : l)) };
   }
   async function register(skipPreview) {

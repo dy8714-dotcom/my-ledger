@@ -1,5 +1,5 @@
 // 仕訳チェック（画面に依存しない部分）。「怪しいもの」を拾うだけで、正しいかどうかは決めない
-import { AUTO_KINDS } from "./bulkcore.js?v=0.2I34";
+import { AUTO_KINDS } from "./bulkcore.js?v=0.2I35";
 const sum = (v, side) => v.lines.filter((l) => l.side === side).reduce((s, l) => s + (l.amount || 0), 0);
 const monthOfDate = (d) => d.slice(2, 4) + "." + parseInt(d.slice(5, 7), 10);
 const prevKey = (m) => { const [y, mm] = m.split(".").map(Number); const i = y * 12 + mm - 2; return `${Math.floor(i / 12)}.${(i % 12) + 1}`; };

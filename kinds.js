@@ -1,8 +1,8 @@
 // 仕訳の種別（I11a）：kind と batchId。自動で作る仕訳に付け、まとめて取り消せるようにする
-import { state, col, db, loadAllVouchers, loadVouchers } from "./state.js?v=0.2I34";
-import { $, esc, yen, showError } from "./util.js?v=0.2I34";
+import { state, col, db, loadAllVouchers, loadVouchers } from "./state.js?v=0.2I35";
+import { $, esc, yen, showError } from "./util.js?v=0.2I35";
 import { doc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { downloadFullBackup } from "./backup.js?v=0.2I34";
+import { downloadFullBackup } from "./backup.js?v=0.2I35";
 
 // normal は「kind が無いとき」と同じ。札は normal 以外に出す
 export const KINDS = [
