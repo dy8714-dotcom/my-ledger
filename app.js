@@ -1,27 +1,28 @@
 // マイ帳簿サイト（ログインと、メニューの切り替え）
 import { GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I36";
-import { $, esc, showError } from "./util.js?v=0.2I36";
-import { renderSettings } from "./settings.js?v=0.2I36";
-import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I36";
-import { renderSales } from "./salesbook.js?v=0.2I36";
-import { renderTrial } from "./trial.js?v=0.2I36";
-import { renderLedger } from "./ledger.js?v=0.2I36";
-import { renderBS, renderPL } from "./statements.js?v=0.2I36";
-import { renderCF } from "./cashflow.js?v=0.2I36";
-import { renderAnnual } from "./annual.js?v=0.2I36";
-import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I36";
-import { renderMonthEnd } from "./monthend.js?v=0.2I36";
-import { renderSalary } from "./salary.js?v=0.2I36";
-import { renderHoncho } from "./honcho.js?v=0.2I36";
-import { renderYearly } from "./yearly.js?v=0.2I36";
-import { openLinks } from "./links.js?v=0.2I36";
-import { renderGraph } from "./graph.js?v=0.2I36";
-import { renderPayments } from "./payments.js?v=0.2I36";
-import { renderBudget } from "./budget.js?v=0.2I36";
-import { renderBackupBanner } from "./backup.js?v=0.2I36";
-import "./print.js?v=0.2I36";
+import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I37";
+import { $, esc, showError } from "./util.js?v=0.2I37";
+import { renderSettings } from "./settings.js?v=0.2I37";
+import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I37";
+import { renderSales } from "./salesbook.js?v=0.2I37";
+import { renderTrial } from "./trial.js?v=0.2I37";
+import { renderLedger } from "./ledger.js?v=0.2I37";
+import { renderBS, renderPL } from "./statements.js?v=0.2I37";
+import { renderCF } from "./cashflow.js?v=0.2I37";
+import { renderAnnual } from "./annual.js?v=0.2I37";
+import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I37";
+import { renderMonthEnd } from "./monthend.js?v=0.2I37";
+import { renderSalary } from "./salary.js?v=0.2I37";
+import { renderHoncho } from "./honcho.js?v=0.2I37";
+import { renderYearly } from "./yearly.js?v=0.2I37";
+import { openLinks } from "./links.js?v=0.2I37";
+import { renderGraph } from "./graph.js?v=0.2I37";
+import { renderPayments } from "./payments.js?v=0.2I37";
+import { renderWeek } from "./week.js?v=0.2I37";
+import { renderBudget } from "./budget.js?v=0.2I37";
+import { renderBackupBanner } from "./backup.js?v=0.2I37";
+import "./print.js?v=0.2I37";
 
 $("btn-login").addEventListener("click", async () => {
   showError("");
@@ -75,7 +76,7 @@ $("nav").addEventListener("click", (e) => {
 function render() {
   document.querySelectorAll("#nav button").forEach((b) =>
     b.classList.toggle("active", b.dataset.tab === state.tab));
-  const fn = { entry: renderEntry, sales: renderSales, trial: renderTrial, bs: renderBS, pl: renderPL, cf: renderCF, annual: renderAnnual, breakdown: renderBreakdown, ledger: renderLedger, monthend: renderMonthEnd, salary: renderSalary, honcho: renderHoncho, yearly: renderYearly, graph: renderGraph, payments: renderPayments, budget: renderBudget, settings: renderSettings }[state.tab];
+  const fn = { entry: renderEntry, sales: renderSales, trial: renderTrial, bs: renderBS, pl: renderPL, cf: renderCF, annual: renderAnnual, week: renderWeek, breakdown: renderBreakdown, ledger: renderLedger, monthend: renderMonthEnd, salary: renderSalary, honcho: renderHoncho, yearly: renderYearly, graph: renderGraph, payments: renderPayments, budget: renderBudget, settings: renderSettings }[state.tab];
   if (fn) {
     refreshHeaderCheck();
     return Promise.resolve(fn()).then(() => refreshHeaderCheck(), () => {});
