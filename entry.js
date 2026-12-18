@@ -1,26 +1,26 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I38";
-import { downloadFullBackup } from "./backup.js?v=0.2I38";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I38";
-import { printSelectedOnly } from "./print.js?v=0.2I38";
-import { renderSideBal } from "./sidebal.js?v=0.2I38";
-import { renderSideBud } from "./sidebud.js?v=0.2I38";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I38";
-import { savePatterns } from "./patsettings.js?v=0.2I38";
-import { sameAsLast } from "./inputhist.js?v=0.2I38";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I38";
-import { renderRecBanner } from "./recurring.js?v=0.2I38";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I38";
-import { askClosedConfirm } from "./monthend.js?v=0.2I38";
-import { isClosed } from "./state.js?v=0.2I38";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I39";
+import { downloadFullBackup } from "./backup.js?v=0.2I39";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I39";
+import { printSelectedOnly } from "./print.js?v=0.2I39";
+import { renderSideBal } from "./sidebal.js?v=0.2I39";
+import { renderSideBud } from "./sidebud.js?v=0.2I39";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I39";
+import { savePatterns } from "./patsettings.js?v=0.2I39";
+import { sameAsLast } from "./inputhist.js?v=0.2I39";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I39";
+import { renderRecBanner } from "./recurring.js?v=0.2I39";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I39";
+import { askClosedConfirm } from "./monthend.js?v=0.2I39";
+import { isClosed } from "./state.js?v=0.2I39";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I38";
-import { candidates, relevantNos } from "./settle.js?v=0.2I38";
-import { createCombo } from "./combo.js?v=0.2I38";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I38";
+  from "./util.js?v=0.2I39";
+import { candidates, relevantNos } from "./settle.js?v=0.2I39";
+import { createCombo } from "./combo.js?v=0.2I39";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I39";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I38";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I39";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
@@ -1726,10 +1726,14 @@ function voucherRows(vo, alt, check) {
   const isRev = credits.some((l) => (state.accountsById[l.accId] || {}).kind === "revenue");
   const mixed = bizMix(vo);
   const cls = (vo.kind === "alloc" || mixed ? "alcrow " : vo.lines.some((l) => l.biz === "biz" && ["expense", "revenue"].includes((state.accountsById[l.accId] || {}).kind)) ? "bizrow " : "") + (multi ? "cmp " : "") + (alt ? "alt " : "") + (check && sel.has(vo.id) ? "sel " : "") + (check && state.touched && state.touched.id === vo.id ? "touched" : "");
+  // 複合仕訳：行ごとにメモが違うときは、科目の下にその行のメモを出す。全部同じ（または1つだけ）なら、摘要の列に最初の行で1回だけ出す
+  const memos = [...new Set(vo.lines.map((l) => (l.memo || "").trim()).filter(Boolean))];
+  const perLine = multi && memos.length > 1;
+  const memoCell = (i) => (perLine ? "" : multi ? (i === 0 ? memos.join(" ／ ") : "") : [...new Set([debits[i] && debits[i].memo, credits[i] && credits[i].memo].filter(Boolean))].join(" ／ "));
   const chipOf = (l) => {
     const a = l && state.accountsById[l.accId];
     const tag = a && (mixed || vo.kind === "alloc") && ["expense", "revenue"].includes(a.kind) ? (l.biz === "biz" ? ' <span class="chip biz">事業</span>' : ' <span class="chip life">生活</span>') : "";
-    return a ? accChip(a) + (multi ? ` <span class="num muted">${yen(l.amount)}</span>` : "") + tag : "";
+    return a ? accChip(a) + (multi ? ` <span class="num muted">${yen(l.amount)}</span>` : "") + tag + (perLine && (l.memo || "").trim() ? `<span class="lm">${esc(hk(l.memo.trim()))}</span>` : "") : "";
   };
   const fd = state.fieldsById[vo.fieldId];
   let html = "";
@@ -1743,7 +1747,7 @@ function voucherRows(vo, alt, check) {
       <td>${chipOf(credits[i])}</td>
       ${first ? `<td class="mg"${n > 1 ? ` rowspan="${n}"` : ""}>${fd ? `<span class="fd"><b>${esc(fd.no)}</b>${esc(hk(fd.name))}</span>` : ""}</td>
       <td class="mg"${n > 1 ? ` rowspan="${n}"` : ""}>${esc(hk(vo._partyName || partyLabel(vo.partyId)))}</td>` : ""}
-      <td class="memo">${esc(hk([...new Set([debits[i] && debits[i].memo, credits[i] && credits[i].memo].filter(Boolean))].join(" ／ ")))}${first && vo.late ? ` <span class="chip late">後日記帳 ${esc(fmtMD(vo.entryDate))}</span>` : ""}${first ? kindChip(vo) : ""}${first && mixed && vo.kind !== "alloc" ? ' <span class="chip kind kind-alloc">按分</span>' : ""}${mixed || vo.kind === "alloc" ? "" : (() => { const l = [debits[i], credits[i]].find((x) => x && x.biz === "biz" && ["expense", "revenue"].includes((state.accountsById[x.accId] || {}).kind)); return l ? ' <span class="chip biz">事業</span>' : ""; })()}</td>
+      <td class="memo">${esc(hk(memoCell(i)))}${first && vo.late ? ` <span class="chip late">後日記帳 ${esc(fmtMD(vo.entryDate))}</span>` : ""}${first ? kindChip(vo) : ""}${first && mixed && vo.kind !== "alloc" ? ' <span class="chip kind kind-alloc">按分</span>' : ""}${mixed || vo.kind === "alloc" ? "" : (() => { const l = [debits[i], credits[i]].find((x) => x && x.biz === "biz" && ["expense", "revenue"].includes((state.accountsById[x.accId] || {}).kind)); return l ? ' <span class="chip biz">事業</span>' : ""; })()}</td>
       <td class="amt num ${isRev ? "inc" : ""}">${first ? (isRev ? "+" : "") + yen(total) : ""}</td>
       <td class="mk"${first && vo.mark ? ` title="${esc(MARK_TIP[vo.mark] || "")}"` : ""}>${first ? esc(vo.mark || "") : ""}</td>
     </tr>`;
