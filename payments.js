@@ -1,14 +1,14 @@
 // 支払い関係タブ：借入金（返済表・シミュレーション）／未払費用／買掛金
 // 借入は meta/loans = { items:[{id,name,accId,monthly,count,principal,startMonth,deduct,overrides,note}] }。利息は扱わない
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I37";
-import { $, esc, yen, ymd, hk, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I37";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I38";
+import { $, esc, yen, ymd, hk, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I38";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { mIdx, mKey } from "./monthorder.js?v=0.2I37";
-import { loanPrincipal, loanSchedule, balanceAfter, endMonth, activeLoans, loanRows, simulate, accruedRows, liabilityBalance } from "./loancore.js?v=0.2I37";
-import { reloadBnpl } from "./bnpl.js?v=0.2I37";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I37";
-import { loanItems, accruedItems, dueState, buildPayLines, addDays } from "./paycore.js?v=0.2I37";
-import { isClosed } from "./state.js?v=0.2I37";
+import { mIdx, mKey } from "./monthorder.js?v=0.2I38";
+import { loanPrincipal, loanSchedule, balanceAfter, endMonth, activeLoans, loanRows, simulate, accruedRows, liabilityBalance } from "./loancore.js?v=0.2I38";
+import { reloadBnpl } from "./bnpl.js?v=0.2I38";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I38";
+import { loanItems, accruedItems, dueState, buildPayLines, addDays } from "./paycore.js?v=0.2I38";
+import { isClosed } from "./state.js?v=0.2I38";
 import { updateDoc, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { writeBatch } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
@@ -319,9 +319,9 @@ export async function bulkPay(kind, onDone, pre) {
     const eff = sel.map((x) => x.kind === "loan" ? `${x.name}：${x.month}分を払済に（返済後の残高 ${yen(balanceAfter(x.loan, x.month))}円）` : `${x.label}：払済に（${yen(x.amount)}円）`);
     openModal(`<div class="dialog wide" role="dialog" aria-modal="true"><h2>まとめて支払う（2/2：仕訳の確認）</h2>
       <p>この内容で仕訳を1枚作ります。<strong>まだ保存していません。</strong>（${esc(form.date)}・${esc(month)}月度）</p>
-      <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>借方</th><th class="amt">金額</th><th>貸方</th><th class="amt">金額</th><th>メモ</th></tr></thead><tbody>
-      ${Array.from({ length: Math.max(dr.length, cr.length) }, (_, i) => { const d = dr[i], c = cr[i]; return `<tr><td>${d ? esc(accLab(d.accId)) : ""}</td><td class="amt">${d ? yen(d.amount) : ""}</td><td>${c ? esc(accLab(c.accId)) : ""}</td><td class="amt">${c ? yen(c.amount) : ""}</td><td class="note">${esc((d || c).memo || "")}</td></tr>`; }).join("")}
-      <tr><td><strong>借方合計</strong></td><td class="amt"><strong>${yen(total)}</strong></td><td><strong>貸方合計</strong></td><td class="amt"><strong>${yen(total)}</strong></td><td></td></tr></tbody></table></div>
+      <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>借方</th><th class="amt">金額</th><th>貸方</th><th class="amt">金額</th></tr></thead><tbody>
+      ${Array.from({ length: Math.max(dr.length, cr.length) }, (_, i) => { const d = dr[i], c = cr[i]; const cell = (l) => (l ? `${esc(accLab(l.accId))}${l.memo ? ` <span class="note">（${esc(l.memo)}）</span>` : ""}` : ""); return `<tr><td>${cell(d)}</td><td class="amt">${d ? yen(d.amount) : ""}</td><td>${cell(c)}</td><td class="amt">${c ? yen(c.amount) : ""}</td></tr>`; }).join("")}
+      <tr><td><strong>借方合計</strong></td><td class="amt"><strong>${yen(total)}</strong></td><td><strong>貸方合計</strong></td><td class="amt"><strong>${yen(total)}</strong></td></tr></tbody></table></div>
       <p class="ok">✓ 借方と貸方が合っています</p>
       <p class="note">保存すると：</p><ul>${eff.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
       <p id="bp-msg" class="note"></p>

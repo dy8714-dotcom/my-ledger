@@ -1,10 +1,10 @@
 // 元帳・検索（条件で絞り込み、科目を1つ選ぶと残高を積み上げて表示）
-import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I37";
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I37";
-import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I37";
-import { createCombo } from "./combo.js?v=0.2I37";
-import { openEdit } from "./entry.js?v=0.2I37";
-import { openBulkEdit } from "./bulkedit.js?v=0.2I37";
+import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I38";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I38";
+import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I38";
+import { createCombo } from "./combo.js?v=0.2I38";
+import { openEdit } from "./entry.js?v=0.2I38";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I38";
 import { doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";

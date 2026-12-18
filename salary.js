@@ -1,10 +1,10 @@
 // 給与入力（手順I11b）：給与明細と同じ並びで入力し、複合仕訳を1枚作る（kind="salary"）
-import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I37";
-import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I37";
-import { renderTax } from "./residenttax.js?v=0.2I37";
-import { renderClean } from "./salaryclean.js?v=0.2I37";
-import { renderSalarySim } from "./salarysim.js?v=0.2I37";
-import { shiftBusiness } from "./holidays.js?v=0.2I37";
+import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I38";
+import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I38";
+import { renderTax } from "./residenttax.js?v=0.2I38";
+import { renderClean } from "./salaryclean.js?v=0.2I38";
+import { renderSalarySim } from "./salarysim.js?v=0.2I38";
+import { shiftBusiness } from "./holidays.js?v=0.2I38";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
@@ -38,6 +38,9 @@ export function balance25(list, date, exceptId) {
   return b;
 }
 
+// 還付（マイナスの控除）が含まれているか
+const cfg_items_neg = (r) => r.lines.some((l) => /の還付/.test(l.memo || ""));
+
 // 画面の入力から仕訳の行を作る（画面に依存しない）。S: {vals:{key:amount}, banks:[{accId,amount}], extra:[{side,accId,amount,memo}], bonus}
 export function buildSalary(S, cfg, bal25) {
   const lines = [];
@@ -56,7 +59,8 @@ export function buildSalary(S, cfg, bal25) {
       } else push(n < 0 ? (it.side === "credit" ? "debit" : "credit") : it.side, it.accId, Math.abs(n), it.label);
     } else {
       ded += n;
-      push(n < 0 ? (it.side === "debit" ? "credit" : "debit") : it.side, it.accId, Math.abs(n), it.label);
+      // マイナスの控除は還付：貸方に入れ、メモで還付だと分かるようにする
+      push(n < 0 ? (it.side === "debit" ? "credit" : "debit") : it.side, it.accId, Math.abs(n), n < 0 ? `${it.label}の還付${it.key === "shotoku" ? "（年末調整）" : ""}` : it.label);
     }
   });
   const net = pay - ded;
@@ -174,10 +178,10 @@ function draw(host) {
       <div class="salbox"><h4>振込</h4><div class="salg" id="sal-banks"></div>
         <div class="saltot"><span>当月支給額</span><span id="sal-net">0</span></div>
         <div class="salg" style="margin-top:6px"><label>明細の当月支給額（確認用・空でもOK）</label><input type="text" inputmode="numeric" id="sal-slip" value="${S.slip}"></div>
-        <p class="note" id="sal-chk"></p></div>
+        <p class="note" id="sal-chk"></p><p class="note" id="sal-refund" style="color:#8a5a00"></p></div>
     </div>
     <h4 style="margin:14px 0 6px">できる仕訳（1枚・種別：給与）</h4>
-    <div class="tablewrap"><table class="tbl mtbl"><thead><tr><th>借方</th><th class="amt">金額</th><th>貸方</th><th class="amt">金額</th><th>メモ</th></tr></thead><tbody id="sal-prev"></tbody></table></div>
+    <div class="tablewrap"><table class="tbl mtbl"><thead><tr><th>借方</th><th class="amt">金額</th><th>貸方</th><th class="amt">金額</th></tr></thead><tbody id="sal-prev"></tbody></table></div>
     <p class="note" id="sal-bal"></p>
     <h4 style="margin:14px 0 6px">この月だけ行を追加（イレギュラーな収入・費用など）</h4>
     <div id="sal-extra"></div>
@@ -251,6 +255,8 @@ function recalc() {
   const bi = $("sal-banks").querySelector('input[data-f="amt"]');
   if (bi && S.banks.length === 1 && S.banks[0].auto && document.activeElement !== bi) bi.value = S.banks[0].amount;
   const slip = parseN(S.slip);
+  const refunds = cfg_items_neg(r);
+  $("sal-refund").textContent = refunds ? "所得税がマイナスです。年末調整の還付として、貸方の「税金」に入ります（メモに「所得税の還付（年末調整）」と付きます）。" : "";
   $("sal-chk").textContent = S.slip === "" ? "" : slip === r.net ? "✓ 明細と合っています" : `明細と ¥${yen(Math.abs(slip - r.net))} 違います`;
   $("sal-exist").textContent = EXIST ? `この月の${S.bonus ? "賞与" : "給与"}はもう記帳してあります（${EXIST.date}）。「記帳する」で作り直します。` : "";
   const nm = (id) => { const a = state.accountsById[id]; return a ? accLabel(a) : "？"; };
@@ -259,9 +265,10 @@ function recalc() {
   let h = "";
   for (let i = 0; i < n; i++) {
     const d = ds[i], c = cs[i];
-    h += `<tr><td>${d ? esc(nm(d.accId)) : ""}</td><td class="amt num">${d ? yen(d.amount) : ""}</td><td>${c ? esc(nm(c.accId)) : ""}</td><td class="amt num">${c ? yen(c.amount) : ""}</td><td class="muted">${esc((d || c || {}).memo || "")}</td></tr>`;
+    const cell = (l) => (l ? `${esc(nm(l.accId))}${l.memo ? ` <span class="muted">（${esc(l.memo)}）</span>` : ""}` : "");
+    h += `<tr><td>${cell(d)}</td><td class="amt num">${d ? yen(d.amount) : ""}</td><td>${cell(c)}</td><td class="amt num">${c ? yen(c.amount) : ""}</td></tr>`;
   }
-  $("sal-prev").innerHTML = h + `<tr class="tot"><td>借方合計</td><td class="amt num">${yen(r.debit)}</td><td>貸方合計</td><td class="amt num">${yen(r.credit)}</td><td></td></tr>`;
+  $("sal-prev").innerHTML = h + `<tr class="tot"><td>借方合計</td><td class="amt num">${yen(r.debit)}</td><td>貸方合計</td><td class="amt num">${yen(r.credit)}</td></tr>`;
   $("sal-bal").textContent = r.balanced ? "✓ 借方と貸方が合っています" : r.debit || r.credit ? `借方と貸方が ¥${yen(Math.abs(r.debit - r.credit))} 違います（合うまで記帳できません）` : "金額を入れてください。";
   S._r = r;
 }
@@ -275,6 +282,7 @@ async function save() {
   if (S.extra.some((e) => e.amount && !e.accId)) { msg.textContent = "追加した行の科目を選んでください。"; return; }
   const month = monthOf(S.date);
   if (isClosed(month)) { msg.textContent = `${month}は締めてあります。月末の画面で締めを外してから記帳してください。`; return; }
+  if (cfg_items_neg(r) && !confirm("所得税の還付（年末調整）が含まれています。貸方の「税金」に入れて記帳します。よろしいですか？")) return;
   if (EXIST && !confirm("この月の記帳をいったん作り直します。よろしいですか？")) return;
   try {
     const id = salaryId(S.date, S.bonus);

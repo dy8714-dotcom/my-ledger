@@ -1,26 +1,26 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I37";
-import { downloadFullBackup } from "./backup.js?v=0.2I37";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I37";
-import { printSelectedOnly } from "./print.js?v=0.2I37";
-import { renderSideBal } from "./sidebal.js?v=0.2I37";
-import { renderSideBud } from "./sidebud.js?v=0.2I37";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I37";
-import { savePatterns } from "./patsettings.js?v=0.2I37";
-import { sameAsLast } from "./inputhist.js?v=0.2I37";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I37";
-import { renderRecBanner } from "./recurring.js?v=0.2I37";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I37";
-import { askClosedConfirm } from "./monthend.js?v=0.2I37";
-import { isClosed } from "./state.js?v=0.2I37";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I38";
+import { downloadFullBackup } from "./backup.js?v=0.2I38";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I38";
+import { printSelectedOnly } from "./print.js?v=0.2I38";
+import { renderSideBal } from "./sidebal.js?v=0.2I38";
+import { renderSideBud } from "./sidebud.js?v=0.2I38";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I38";
+import { savePatterns } from "./patsettings.js?v=0.2I38";
+import { sameAsLast } from "./inputhist.js?v=0.2I38";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I38";
+import { renderRecBanner } from "./recurring.js?v=0.2I38";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I38";
+import { askClosedConfirm } from "./monthend.js?v=0.2I38";
+import { isClosed } from "./state.js?v=0.2I38";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I37";
-import { candidates, relevantNos } from "./settle.js?v=0.2I37";
-import { createCombo } from "./combo.js?v=0.2I37";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I37";
+  from "./util.js?v=0.2I38";
+import { candidates, relevantNos } from "./settle.js?v=0.2I38";
+import { createCombo } from "./combo.js?v=0.2I38";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I38";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I37";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I38";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
