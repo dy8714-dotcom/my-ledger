@@ -1,8 +1,9 @@
 // 週間タブ：今週のP/L・B/S・C/Fと、13週のグラフ、週ごとの反省メモ（meta/weekMemo、設定は meta/weekCfg）
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I40";
-import { $, esc, yen, showError } from "./util.js?v=0.2I40";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I41";
+import { $, esc, yen, showError } from "./util.js?v=0.2I41";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { weekStart, weekEnd, addDays, monthStartOf, yearStartOf, makeCtx, plView, weeklyProfits, bsWeek, cfWeek, DEFAULT_FIXED_NOS } from "./weekcore.js?v=0.2I40";
+import { getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I41";
+import { weekStart, weekEnd, addDays, monthStartOf, yearStartOf, makeCtx, plView, weeklyProfits, bsWeek, cfWeek, DEFAULT_FIXED_NOS } from "./weekcore.js?v=0.2I41";
 
 const MODES = [["0", "実際"], ["1", "変動分だけ"], ["2", "固定費・給与を日割りで均す"]];
 const MODE_NOTE = [
@@ -73,7 +74,7 @@ function bsTable(bs) {
 function cfTable(cf) {
   const w = wk();
   let h = `<table class="tbl wktbl"><thead><tr><th>区分</th><th class="amt">今週</th></tr></thead><tbody>
-    <tr class="wkr"><td>週の初めの現金・預金</td><td class="amt">${val(cf.cashStart)}</td></tr>`;
+    ${cf.cashEnd === null ? "" : `<tr class="wkr"><td>週の初めの現金・預金</td><td class="amt">${val(cf.cashStart)}</td></tr>`}`;
   cf.groups.forEach((g) => {
     if (!g.rows.length) return;
     const open = !!w.open["cf." + g.key];
@@ -83,9 +84,10 @@ function cfTable(cf) {
       r.accs.forEach((a) => { h += `<tr class="wkr2"><td>${esc(a.name)}</td><td class="amt">${val(a.amt)}</td></tr>`; });
     });
   });
-  h += `<tr class="wkt"><td>現金・預金の増減</td><td class="amt">${val(cf.net)}</td></tr>`;
+  h += `<tr class="wkt"><td>現金・預金の増減${cf.cashEnd === null ? "（給与面を除く）" : ""}</td><td class="amt">${val(cf.net)}</td></tr>`;
   if (cf.bigN) h += `<tr class="wkr"><td>（除いた大きな支払い ${cf.bigN}件）</td><td class="amt">${val(cf.bigSum)}</td></tr>`;
-  h += `<tr class="wkt"><td>週の終わりの現金・預金</td><td class="amt">${val(cf.cashEnd)}</td></tr></tbody></table>`;
+  if (cf.cashEnd !== null) h += `<tr class="wkt"><td>週の終わりの現金・預金</td><td class="amt">${val(cf.cashEnd)}</td></tr>`;
+  h += `</tbody></table>`;
   return h;
 }
 
@@ -115,6 +117,7 @@ export async function renderWeek() {
   try { list = await loadAllVouchers(); } catch (e) { showError("仕訳を読み込めませんでした：" + (e.code || e.message)); return; }
   const data = await loadWeekData();
   const ctx = makeCtx(state.accountsById, state.recurring || [], data.cfg);
+  const ns = getNoSal(); ctx.noSal = ns;
   const s = w.start, e = weekEnd(s), ps = addDays(s, -7), pe = weekEnd(ps), m = parseInt(w.mode, 10);
   const cur = plView(list, ctx, s, e, m, w.scope), prev = plView(list, ctx, ps, pe, m, w.scope);
   const four = plView(list, ctx, addDays(s, -21), e, m, w.scope);
@@ -123,7 +126,7 @@ export async function renderWeek() {
   const mtd = plView(list, ctx, monthStartOf(e), e, m, w.scope).profit, ytd = plView(list, ctx, yearStartOf(e), e, m, w.scope).profit;
   const series = weeklyProfits(list, ctx, s, 13, m, w.scope);
   const bs = bsWeek(list, state.accountsById, s, e);
-  const cf = cfWeek(list, state.accountsById, s, e, w.big ? w.bigYen : 0);
+  const cf = cfWeek(list, state.accountsById, s, e, w.big ? w.bigYen : 0, ns);
   const isNow = s === weekStart(todayStr());
   const memoKeys = Object.keys(data.memos).filter((k) => data.memos[k]).sort().reverse();
   const expAccs = Object.values(state.accountsById).filter((a) => a.kind === "expense" && !a.hidden).sort((x, y) => x.no - y.no);
@@ -138,6 +141,7 @@ export async function renderWeek() {
       <span class="spacer"></span>
       <span class="note">損益の対象：</span>
       <div class="seg" id="wk-scope">${[["all", "全体"], ["biz", "事業"], ["life", "生活"]].map(([k, n]) => `<button type="button" data-v="${k}" class="${w.scope === k ? "on" : ""}">${n}</button>`).join("")}</div>
+      ${noSalBox(ns)}
     </div>
     <div class="monthbar" style="margin-top:-4px"><span class="note">損益の見方：</span>
       <div class="seg" id="wk-mode">${MODES.map(([k, n]) => `<button type="button" data-v="${k}" class="${w.mode === k ? "on" : ""}">${n}</button>`).join("")}</div></div>
@@ -167,6 +171,8 @@ export async function renderWeek() {
   $("wk-prev").onclick = () => go(addDays(s, -7));
   $("wk-next").onclick = () => go(addDays(s, 7));
   $("wk-now").onclick = () => go(weekStart(todayStr()));
+  const nb = view.querySelector("input[data-nosal]");
+  if (nb) nb.onchange = () => { setNoSal(nb.checked); renderWeek(); };
   $("wk-scope").onclick = (ev) => { const b = ev.target.closest("button[data-v]"); if (b) { w.scope = b.dataset.v; renderWeek(); } };
   $("wk-mode").onclick = (ev) => { const b = ev.target.closest("button[data-v]"); if (b) { w.mode = b.dataset.v; renderWeek(); } };
   view.querySelectorAll("[data-tg]").forEach((tr) => { tr.style.cursor = "pointer"; tr.onclick = () => { w.open[tr.dataset.tg] = !w.open[tr.dataset.tg]; renderWeek(); }; });

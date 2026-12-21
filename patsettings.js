@@ -1,8 +1,8 @@
 // 設定「取引パターン」：取引先ごとの入力パターンを、一覧・削除・あらかじめ登録できる
-import { state, col, loadParties } from "./state.js?v=0.2I40";
-import { $, esc, hk } from "./util.js?v=0.2I40";
+import { state, col, loadParties } from "./state.js?v=0.2I41";
+import { $, esc, hk } from "./util.js?v=0.2I41";
 import { doc, updateDoc, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, sigOf } from "./patterns.js?v=0.2I40";
+import { patternsOf, sortPatterns, describePattern, sigOf } from "./patterns.js?v=0.2I41";
 
 const ui = { open: null, adding: false };
 

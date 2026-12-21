@@ -1,6 +1,7 @@
 // 週間タブの計算（画面に依存しない部分）：週の範囲、P/L（3通りの見方）、B/S の週の初めと終わり、C/F（営業・投資・財務）
-import { matchesRec } from "./recurring.js?v=0.2I40";
-import { voucherCash, classify, CF_ROWS, isCash } from "./cashflow.js?v=0.2I40";
+import { matchesRec } from "./recurring.js?v=0.2I41";
+import { voucherCash, classify, CF_ROWS, isCash } from "./cashflow.js?v=0.2I41";
+import { isSalAcc } from "./nosal.js?v=0.2I41";
 
 // ---------- 日付 ----------
 const P = (s) => { const [y, m, d] = s.split("-").map((x) => parseInt(x, 10)); return new Date(y, m - 1, d); };
@@ -57,6 +58,7 @@ export function plRaw(list, ctx, from, to, scope) {
     (v.lines || []).forEach((l) => {
       const a = ctx.accountsById[l.accId];
       if (!a || (a.kind !== "revenue" && a.kind !== "expense")) return;
+      if (ctx.noSal && isSalAcc(a)) return;
       const isBiz = a.no === 48 || l.biz === "biz";
       if (scope === "biz" && !isBiz) return;
       if (scope === "life" && isBiz) return;
@@ -72,7 +74,7 @@ export function plRaw(list, ctx, from, to, scope) {
 const rateCache = new WeakMap();
 function dailyRates(list, ctx, ym, scope) {
   let m = rateCache.get(list); if (!m) { m = new Map(); rateCache.set(list, m); }
-  const key = ym + "|" + scope + "|" + [...ctx.fixed].sort().join(",");
+  const key = ym + "|" + scope + "|" + (ctx.noSal ? "ns" : "") + "|" + [...ctx.fixed].sort().join(",");
   if (m.has(key)) return m.get(key);
   const mk = (from, to) => { const r = plRaw(list, ctx, from, to, scope); return { sal: r.sal, fix: r.fix }; };
   const sum = (o, x) => { Object.keys(x).forEach((k) => { o[k] = (o[k] || 0) + x[k]; }); };
@@ -161,7 +163,7 @@ export function bsWeek(list, accountsById, from, to) {
 // ---------- C/F ----------
 export const CF_GROUP_LABEL = { op: "営業CF（日々のお金の出入り）", inv: "投資CF（証券・仮想通貨・固定資産）", fin: "財務CF（借入・返済・事業主貸借）" };
 // from〜to の C/F。excludeBig が数値（円）なら、現金が減る額がその額以上の仕訳を除く
-export function cfWeek(list, accountsById, from, to, excludeBig) {
+export function cfWeek(list, accountsById, from, to, excludeBig, noSal = false) {
   const rows = {};
   CF_ROWS.forEach((r) => { rows[r.key] = { total: 0, accs: {} }; });
   let bigN = 0, bigSum = 0;
@@ -172,8 +174,10 @@ export function cfWeek(list, accountsById, from, to, excludeBig) {
     if (v.date < from) return;
     if (v.date > to) return;
     if (vc.opening) return;
+    if (noSal && vc.parts.every((p) => isSalAcc(p.a))) return;
     if (excludeBig && vc.cash <= -excludeBig) { bigN++; bigSum += vc.cash; return; }
     vc.parts.forEach((p) => {
+      if (noSal && isSalAcc(p.a)) return;
       const key = classify(p.a, p.l), r = rows[key];
       r.total += p.eff;
       r.accs[p.a.id] = (r.accs[p.a.id] || 0) + p.eff;
@@ -190,6 +194,6 @@ export function cfWeek(list, accountsById, from, to, excludeBig) {
   // 週の初めの現金・預金（期首の仕訳を含む全期間の合計）
   let cashStart = 0;
   list.forEach((v) => { if (v.deleted || !v.date || v.date >= from) return; const vc = voucherCash(v, accountsById); if (vc.hasCash) cashStart += vc.cash; });
-  return { groups, net, cashStart, cashEnd: cashStart + net + (excludeBig ? bigSum : 0), bigN, bigSum };
+  return { groups, net, cashStart, cashEnd: noSal ? null : cashStart + net + (excludeBig ? bigSum : 0), bigN, bigSum };
 }
 export { isCash };
