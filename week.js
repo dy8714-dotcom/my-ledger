@@ -1,9 +1,9 @@
 // 週間タブ：今週のP/L・B/S・C/Fと、13週のグラフ、週ごとの反省メモ（meta/weekMemo、設定は meta/weekCfg）
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I41";
-import { $, esc, yen, showError } from "./util.js?v=0.2I41";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I42";
+import { $, esc, yen, showError } from "./util.js?v=0.2I42";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I41";
-import { weekStart, weekEnd, addDays, monthStartOf, yearStartOf, makeCtx, plView, weeklyProfits, bsWeek, cfWeek, DEFAULT_FIXED_NOS } from "./weekcore.js?v=0.2I41";
+import { getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I42";
+import { weekStart, weekEnd, addDays, monthStartOf, yearStartOf, makeCtx, plView, weeklyProfits, bsWeek, cfWeek, DEFAULT_FIXED_NOS } from "./weekcore.js?v=0.2I42";
 
 const MODES = [["0", "実際"], ["1", "変動分だけ"], ["2", "固定費・給与を日割りで均す"]];
 const MODE_NOTE = [

@@ -1,10 +1,10 @@
 // 給与入力（手順I11b）：給与明細と同じ並びで入力し、複合仕訳を1枚作る（kind="salary"）
-import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I41";
-import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I41";
-import { renderTax } from "./residenttax.js?v=0.2I41";
-import { renderClean } from "./salaryclean.js?v=0.2I41";
-import { renderSalarySim } from "./salarysim.js?v=0.2I41";
-import { shiftBusiness } from "./holidays.js?v=0.2I41";
+import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I42";
+import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I42";
+import { renderTax } from "./residenttax.js?v=0.2I42";
+import { renderClean } from "./salaryclean.js?v=0.2I42";
+import { renderSalarySim } from "./salarysim.js?v=0.2I42";
+import { shiftBusiness } from "./holidays.js?v=0.2I42";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
@@ -107,12 +107,13 @@ let SALTAB = "input";
 let CFG = null, S = null, LIST = [], EXIST = null, PRESET = "", PRESETVALS = null;
 // 月末の画面などから、対象月を決めて給与タブを開く（month は "26.11" の形）
 // 給与シミュレーションの数字を、給与の入力欄に写して開く（ym は "2026-12" の形）
+export function openTaxTab() { SALTAB = "tax"; renderSalary(); }
 export function applySalarySim(ym, vals) { PRESET = ym; PRESETVALS = vals; SALTAB = "input"; renderSalary(); }
 export function presetSalary(month) { const [y, m] = month.split("."); PRESET = `20${y}-${String(m).padStart(2, "0")}`; }
 // 先月末の日付（支給日が属する月の、ひとつ前の月の最終日）
 export function lastDayOfPrevMonth(date) { const [y, m] = date.split("-").map(Number); return new Date(Date.UTC(y, m - 1, 0)).toISOString().slice(0, 10); }
 
-const tabsHtml = () => `<div class="subtabs"><button type="button" data-st="input" class="${SALTAB === "input" ? "active" : ""}">給与</button><button type="button" data-st="sim" class="${SALTAB === "sim" ? "active" : ""}">給与シミュレーション</button><button type="button" data-st="tax" class="${SALTAB === "tax" ? "active" : ""}">住民税（自分で納付）</button><button type="button" data-st="clean" class="${SALTAB === "clean" ? "active" : ""}">古い給与の整理</button></div>`;
+const tabsHtml = () => `<div class="subtabs"><button type="button" data-st="input" class="${SALTAB === "input" ? "active" : ""}">給与</button><button type="button" data-st="sim" class="${SALTAB === "sim" ? "active" : ""}">給与シミュレーション</button><button type="button" data-st="tax" class="${SALTAB === "tax" ? "active" : ""}">給与外税金支払（自分で納付）</button><button type="button" data-st="clean" class="${SALTAB === "clean" ? "active" : ""}">古い給与の整理</button></div>`;
 function wireTabs(host) {
   host.querySelectorAll("button[data-st]").forEach((b) => b.addEventListener("click", () => { SALTAB = b.dataset.st; renderSalary(); }));
 }
@@ -120,7 +121,7 @@ function wireTabs(host) {
 export async function renderSalary() {
   const host = $("view");
   if (SALTAB === "tax") {
-    host.innerHTML = `${tabsHtml()}<section class="panel"><h3><span class="bar"></span>住民税（自分で納付）</h3><div id="sal-tax"></div></section>`;
+    host.innerHTML = `${tabsHtml()}<section class="panel"><h3><span class="bar"></span>給与外税金支払（自分で納付）</h3><div id="sal-tax"></div></section>`;
     wireTabs(host);
     await renderTax($("sal-tax"));
     return;
@@ -299,7 +300,8 @@ async function save() {
     await setDoc(doc(col("meta"), "salaryForm"), CFG);
     // 給与シミュレーションにも、実際に記帳した数字をそのまま反映する（次の月の初期値にもなる）
     if (!S.bonus) {
-      const cur = { vals: { ...S.vals }, actual: true, date: S.date };
+      const prevM = (state.salarySim && state.salarySim.months && state.salarySim.months[S.ym]) || {};
+      const cur = { vals: { ...S.vals }, actual: true, date: S.date, ...(prevM.irr ? { irr: prevM.irr } : {}) };
       if (S.recover !== "") cur.recover = S.recover;
       try {
         await setDoc(doc(col("meta"), "salarySim"), { months: { [S.ym]: cur }, updatedAt: serverTimestamp() }, { merge: true });
