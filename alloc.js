@@ -1,8 +1,8 @@
 // 按分（手順I12b）：生活の経費のうち事業にあたる分を、科目×月で1件の仕訳（種別：按分）にして移す
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadAllocRules, loadParties, isClosed } from "./state.js?v=0.2I48";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, openModal, closeModal, showError } from "./util.js?v=0.2I48";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadAllocRules, loadParties, isClosed } from "./state.js?v=0.2I49";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, openModal, closeModal, showError } from "./util.js?v=0.2I49";
 import { doc, setDoc, updateDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { previewTableHtml } from "./entry.js?v=0.2I48";
+import { previewTableHtml } from "./entry.js?v=0.2I49";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const ALLOC_CANDIDATES = [71, 56, 68]; // 通信費・車両費・ソフト・AI利用料
@@ -117,7 +117,7 @@ export async function postAlloc(items, month) {
     const ref = doc(col("vouchers"), allocVid(it.acc.no, month));
     if (it.lines) {
       const seq = it.existing ? it.existing.seq : ++seqBase;
-      batch.set(ref, { month, seq, date, entryDate: today, late: today > date, fieldId: fd ? fd.id : "", partyId: "", mark: "", kind: "alloc", batchId: `alloc-${month}`, lines: it.lines, deleted: deleteField(), deletedAt: deleteField(), updatedAt: serverTimestamp(), ...(it.existing ? {} : { createdAt: serverTimestamp() }) }, { merge: true });
+      batch.set(ref, { month, seq, date, entryDate: today, late: today > date, fieldId: fd ? fd.id : "", partyId: "", mark: "", kind: "alloc", batchId: `alloc-${month}`, sameReason: "alloc", lines: it.lines, deleted: deleteField(), deletedAt: deleteField(), updatedAt: serverTimestamp(), ...(it.existing ? {} : { createdAt: serverTimestamp() }) }, { merge: true });
       msgs.push(`${it.acc.no}${hk(it.acc.name)} ¥${yen(sumSide(it.lines, "credit"))}（${month}-${seq}）`);
     } else if (it.existing) {
       batch.set(ref, { deleted: true, deletedAt: Date.now(), updatedAt: serverTimestamp() }, { merge: true });

@@ -1,15 +1,15 @@
 // 給与シミュレーション（給与タブの中）：給与 → 通勤手当を除く → 渡す元の額 → 払うもの → 生活費支給 → 残り（ゼロが正解）
 // 保存先 meta/salarySim = { months:{ "2026-12":{vals,recover,exVals,irr:[{id,name,amount,date,mode,debitAccId,bankId,voucherId}]} }, extras:[{id,name,amount}], useLoans }
-import { state, col, loadAllVouchers, fetchMonthVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I48";
-import { $, esc, yen, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I48";
+import { state, col, loadAllVouchers, fetchMonthVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I49";
+import { $, esc, yen, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I49";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I48";
-import { loadLoans } from "./payments.js?v=0.2I48";
-import { payIn } from "./loancore.js?v=0.2I48";
-import { loanPaidMap } from "./paycore.js?v=0.2I48";
-import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I48";
-import { loadTaxPlan } from "./residenttax.js?v=0.2I48";
-import { isCash } from "./cashflow.js?v=0.2I48";
+import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I49";
+import { loadLoans } from "./payments.js?v=0.2I49";
+import { payIn } from "./loancore.js?v=0.2I49";
+import { loanPaidMap } from "./paycore.js?v=0.2I49";
+import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I49";
+import { loadTaxPlan } from "./residenttax.js?v=0.2I49";
+import { isCash } from "./cashflow.js?v=0.2I49";
 
 let YM = "";
 const rid = () => "ex_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
@@ -153,7 +153,7 @@ export async function renderSalarySim(host) {
     $("sm-flowb").innerHTML = h;
     $("sm-flowb").querySelectorAll("input[data-x]").forEach((i) => i.addEventListener("input", () => { W.exVals[i.dataset.x] = i.value; auto(); }));
     $("sm-flowb").querySelectorAll("input[data-x]").forEach((i) => i.addEventListener("change", () => upd()));
-    $("sm-flowb").querySelectorAll("[data-gotax]").forEach((b) => b.addEventListener("click", () => import("./salary.js?v=0.2I48").then((m) => m.openTaxTab())));
+    $("sm-flowb").querySelectorAll("[data-gotax]").forEach((b) => b.addEventListener("click", () => import("./salary.js?v=0.2I49").then((m) => m.openTaxTab())));
     $("sm-flowb").querySelectorAll("[data-irrdel]").forEach((b) => b.addEventListener("click", () => irrDelete(b.dataset.irrdel)));
     const ia = $("sm-irradd"); if (ia) ia.addEventListener("click", irrForm);
     const lb = $("sm-life"); if (lb) lb.addEventListener("click", () => lifeForm(remAct === null ? r.family : Math.max(remAct, 0)));

@@ -1,28 +1,29 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I48";
-import { downloadFullBackup } from "./backup.js?v=0.2I48";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I48";
-import { printSelectedOnly } from "./print.js?v=0.2I48";
-import { renderSideBal } from "./sidebal.js?v=0.2I48";
-import { renderSideBud } from "./sidebud.js?v=0.2I48";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I48";
-import { savePatterns } from "./patsettings.js?v=0.2I48";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I48";
-import { sameAsLast } from "./inputhist.js?v=0.2I48";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I48";
-import { isBizExpense, newShoNo, renderShoView } from "./shoken.js?v=0.2I48";
-import { renderRecBanner } from "./recurring.js?v=0.2I48";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I48";
-import { askClosedConfirm } from "./monthend.js?v=0.2I48";
-import { isClosed } from "./state.js?v=0.2I48";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I49";
+import { downloadFullBackup } from "./backup.js?v=0.2I49";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I49";
+import { printSelectedOnly } from "./print.js?v=0.2I49";
+import { renderSideBal } from "./sidebal.js?v=0.2I49";
+import { renderSideBud } from "./sidebud.js?v=0.2I49";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I49";
+import { savePatterns } from "./patsettings.js?v=0.2I49";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I49";
+import { sameAsLast } from "./inputhist.js?v=0.2I49";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I49";
+export const SAME_REASONS = [["alloc", "家事按分（生活で払った費用の事業分を、経費にする）"], ["allocback", "按分のやり直し・戻し"], ["bizlife", "事業と生活の付け替え"], ["asset", "固定資産の事業への用途変更"], ["taxoff", "税の充当（還付金・過誤納金を納付に充てる）"], ["taxrate", "税率の付け替え（8%・10%の訂正）"], ["cancel", "返品・値引き・取消"], ["party", "分野・取引先の付け替え"], ["yearend", "期末の調整（事業割合の改定など）"], ["other", "その他（自分で理由を書く。書かなくても登録できます）"]];
+import { isBizExpense, newShoNo, renderShoView } from "./shoken.js?v=0.2I49";
+import { renderRecBanner } from "./recurring.js?v=0.2I49";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I49";
+import { askClosedConfirm } from "./monthend.js?v=0.2I49";
+import { isClosed } from "./state.js?v=0.2I49";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I48";
-import { candidates, relevantNos } from "./settle.js?v=0.2I48";
-import { createCombo } from "./combo.js?v=0.2I48";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I48";
+  from "./util.js?v=0.2I49";
+import { candidates, relevantNos } from "./settle.js?v=0.2I49";
+import { createCombo } from "./combo.js?v=0.2I49";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I49";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I48";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I49";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
@@ -693,7 +694,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       const c = credit.getValue().id;
       if (!d) return { error: "借方の科目を選んでください。" };
       if (!c) return { error: "貸方の科目を選んでください。" };
-      if (d === c && (state.accountsById[d] || {}).no !== 94) return { error: "借方と貸方に同じ科目は使えません。" }; // 94 税金だけは、借方・貸方とも同じでよい（還付金・過誤納金の充当で払った税金の記録）
+      // 借方と貸方が同じ科目でも、保存のとき「登録理由」を選べば登録できる（askSameAccount）
       const amount = parseAmount(amountEl.value);
       if (!(amount > 0)) return { error: "金額は1円以上の数字で入れてください。" };
       const tax = parseInt(taxEl.value, 10);
@@ -823,6 +824,31 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     });
   }
 
+  // 借方と貸方に同じ科目があるときの警告：登録理由を選んで登録する（「その他」なら、どんな組み合わせでも登録できる）
+  function askSameAccount(names, pre, anchorEl) {
+    return new Promise((resolve) => {
+      const box = document.createElement("div");
+      box.className = "askbox samebox";
+      box.innerHTML = `<p><strong>借方と貸方に、同じ科目（${esc(names.join("・"))}）が入っています。</strong>間違いありませんか？　今回の登録理由を選んでください。</p>
+        <div class="samereasons">${SAME_REASONS.map(([k, t]) => `<label><input type="radio" name="samer" value="${k}" ${pre && pre.reason === k ? "checked" : ""}> ${esc(t)}</label>`).join("")}</div>
+        <div class="in" id="same-other" ${pre && pre.reason === "other" ? "" : "hidden"}><input type="text" id="same-note" placeholder="理由を書いてください（書かなくても登録できます）" value="${esc((pre && pre.note) || "")}" style="width:100%"></div>
+        <p class="note" id="same-msg"></p>
+        <div class="actions"><button type="button" class="sub" data-c="no">戻って直す</button><button type="button" class="primary" data-c="yes">この理由で登録</button></div>`;
+      anchorEl.insertAdjacentElement("afterend", box);
+      const done = (v) => { document.removeEventListener("keydown", onKey, true); box.remove(); resolve(v); };
+      const onKey = (ev) => { if (ev.key === "Escape") { ev.preventDefault(); ev.stopPropagation(); done(null); } };
+      document.addEventListener("keydown", onKey, true);
+      box.addEventListener("change", (ev) => { if (ev.target.name === "samer") box.querySelector("#same-other").hidden = ev.target.value !== "other"; });
+      box.addEventListener("click", (ev) => {
+        const b = ev.target.closest("button[data-c]"); if (!b) return;
+        if (b.dataset.c === "no") return done(null);
+        const r = box.querySelector('input[name="samer"]:checked');
+        if (!r) { box.querySelector("#same-msg").textContent = "理由を選んでください。迷うときは「その他」を選べば、そのまま登録できます。"; return; }
+        done({ reason: r.value, note: r.value === "other" ? box.querySelector("#same-note").value.trim() : "" });
+      });
+    });
+  }
+
   function askDupConfirm(anchorEl) {
     return new Promise((resolve) => {
       const box = document.createElement("div");
@@ -858,6 +884,21 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
         const go = await askDupConfirm(saveBtn.parentElement);
         saveBtn.disabled = false;
         if (!go) return;
+      }
+    }
+    // 同じ科目が借方と貸方の両方にあるとき：警告して、登録理由を選ぶ
+    let sameRes = null;
+    {
+      const ds = new Set(lines.filter((l) => l.side === "debit").map((l) => l.accId)), both = [...new Set(lines.filter((l) => l.side === "credit" && ds.has(l.accId)).map((l) => l.accId))];
+      if (both.length) {
+        const names = both.map((id) => { const a = state.accountsById[id] || {}; return (a.no ? a.no + " " : "") + (a.name || ""); });
+        const memos = lines.map((l) => l.memo || "").join(" ");
+        const bizDiff = both.some((id) => new Set(lines.filter((l) => l.accId === id).map((l) => l.biz || "life")).size > 1);
+        const pre = isEdit && voucher.sameReason ? { reason: voucher.sameReason, note: voucher.sameNote || "" } : /充当/.test(memos) ? { reason: "taxoff" } : /按分/.test(memos) || bizDiff ? { reason: "alloc" } : null;
+        saveBtn.disabled = true;
+        sameRes = await askSameAccount(names, pre, saveBtn.parentElement);
+        saveBtn.disabled = false;
+        if (!sameRes) return;
       }
     }
     // 空欄の確認：分野が空、または 売掛金・仮払金・未払費用・借入金 があるのに取引先が空のとき
@@ -952,6 +993,8 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       if (!isEdit && draftRecId) data.recId = draftRecId;
       if (!meWrap.hidden) { if (meEl.checked) data.kind = "monthend"; else if (isEdit && voucher.kind === "monthend") data.kind = deleteField(); }
       if (!viaWrap.hidden && viaEl.value) data.payVia = viaEl.value; else if (isEdit && voucher.payVia && voucher.kind !== "bnpl") data.payVia = deleteField();
+      if (sameRes) { data.sameReason = sameRes.reason; if (sameRes.note) data.sameNote = sameRes.note; else if (isEdit && voucher.sameNote) data.sameNote = deleteField(); }
+      else if (isEdit && voucher.sameReason) { data.sameReason = deleteField(); if (voucher.sameNote) data.sameNote = deleteField(); }
       { const sameMonth = isEdit && voucher.month === month;
         if (isBizExpense({ lines, kind: data.kind || (isEdit ? voucher.kind : ""), auto: isEdit ? voucher.auto : "" }) && !(sameMonth && voucher.shoNo)) data.shoNo = await newShoNo(month);
         else if (isEdit && !sameMonth && voucher.shoNo) data.shoNo = deleteField(); } // 証憑番号：事業の経費の伝票に、その月の続きの番号を付ける（付けた番号は変えない）
