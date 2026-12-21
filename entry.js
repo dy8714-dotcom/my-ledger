@@ -1,27 +1,28 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I42";
-import { downloadFullBackup } from "./backup.js?v=0.2I42";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I42";
-import { printSelectedOnly } from "./print.js?v=0.2I42";
-import { renderSideBal } from "./sidebal.js?v=0.2I42";
-import { renderSideBud } from "./sidebud.js?v=0.2I42";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I42";
-import { savePatterns } from "./patsettings.js?v=0.2I42";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I42";
-import { sameAsLast } from "./inputhist.js?v=0.2I42";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I42";
-import { renderRecBanner } from "./recurring.js?v=0.2I42";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I42";
-import { askClosedConfirm } from "./monthend.js?v=0.2I42";
-import { isClosed } from "./state.js?v=0.2I42";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I46";
+import { downloadFullBackup } from "./backup.js?v=0.2I46";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I46";
+import { printSelectedOnly } from "./print.js?v=0.2I46";
+import { renderSideBal } from "./sidebal.js?v=0.2I46";
+import { renderSideBud } from "./sidebud.js?v=0.2I46";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I46";
+import { savePatterns } from "./patsettings.js?v=0.2I46";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I46";
+import { sameAsLast } from "./inputhist.js?v=0.2I46";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I46";
+import { isBizExpense, newShoNo, renderShoView } from "./shoken.js?v=0.2I46";
+import { renderRecBanner } from "./recurring.js?v=0.2I46";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I46";
+import { askClosedConfirm } from "./monthend.js?v=0.2I46";
+import { isClosed } from "./state.js?v=0.2I46";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I42";
-import { candidates, relevantNos } from "./settle.js?v=0.2I42";
-import { createCombo } from "./combo.js?v=0.2I42";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I42";
+  from "./util.js?v=0.2I46";
+import { candidates, relevantNos } from "./settle.js?v=0.2I46";
+import { createCombo } from "./combo.js?v=0.2I46";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I46";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I42";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I46";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
@@ -951,6 +952,9 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       if (!isEdit && draftRecId) data.recId = draftRecId;
       if (!meWrap.hidden) { if (meEl.checked) data.kind = "monthend"; else if (isEdit && voucher.kind === "monthend") data.kind = deleteField(); }
       if (!viaWrap.hidden && viaEl.value) data.payVia = viaEl.value; else if (isEdit && voucher.payVia && voucher.kind !== "bnpl") data.payVia = deleteField();
+      { const sameMonth = isEdit && voucher.month === month;
+        if (isBizExpense({ lines, kind: data.kind || (isEdit ? voucher.kind : ""), auto: isEdit ? voucher.auto : "" }) && !(sameMonth && voucher.shoNo)) data.shoNo = await newShoNo(month);
+        else if (isEdit && !sameMonth && voucher.shoNo) data.shoNo = deleteField(); } // 証憑番号：事業の経費の伝票に、その月の続きの番号を付ける（付けた番号は変えない）
       let id;
       if (isEdit) id = voucher.id;
       else { id = "v_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); data.createdAt = serverTimestamp(); }
@@ -1217,13 +1221,14 @@ export function renderEntry() {
       </div>
       <div id="adv-box" class="advbox" hidden></div>
       <div class="listnav" id="nav-top">${listNavHtml()}</div>
+      <div id="shoview" hidden></div>
       <div class="tablewrap listwrap${stickyOn() ? " fix" : ""}" id="listwrap">
         <table class="tbl">
           <thead><tr>
-            <th class="chk"><input type="checkbox" id="sel-all" aria-label="表示中の仕訳をすべて選ぶ" title="表示中をすべて選ぶ／外す"></th><th data-sort="date" data-base="伝番" title="押すと日付の順（古い順・新しい順）">伝番</th><th>税率</th><th data-sort="debit" data-base="借方" title="押すと借方の科目の順">借方</th><th data-sort="credit" data-base="貸方" title="押すと貸方の科目の順">貸方</th><th data-sort="field" data-base="分野" title="押すと分野の順">分野</th><th data-sort="party" data-base="取引先" title="押すと取引先の順">取引先</th><th data-sort="memo" data-base="摘要" title="押すと摘要の順">摘要</th><th class="amt" data-sort="amount" data-base="金額" title="押すと金額の順">金額</th><th title="${MARK_ALL}">印</th>
+            <th class="chk"><input type="checkbox" id="sel-all" aria-label="表示中の仕訳をすべて選ぶ" title="表示中をすべて選ぶ／外す"></th><th data-sort="date" data-base="伝番" title="押すと日付の順（古い順・新しい順）">伝番</th><th title="証憑番号（事業の経費）">証憑</th><th>税率</th><th data-sort="debit" data-base="借方" title="押すと借方の科目の順">借方</th><th data-sort="credit" data-base="貸方" title="押すと貸方の科目の順">貸方</th><th data-sort="field" data-base="分野" title="押すと分野の順">分野</th><th data-sort="party" data-base="取引先" title="押すと取引先の順">取引先</th><th data-sort="memo" data-base="摘要" title="押すと摘要の順">摘要</th><th class="amt" data-sort="amount" data-base="金額" title="押すと金額の順">金額</th><th title="${MARK_ALL}">印</th>
           </tr></thead>
           <tbody id="vbody"></tbody>
-          <tfoot><tr><th class="chk"></th><th data-sort="date" data-base="伝番">伝番</th><th>税率</th><th data-sort="debit" data-base="借方">借方</th><th data-sort="credit" data-base="貸方">貸方</th><th data-sort="field" data-base="分野">分野</th><th data-sort="party" data-base="取引先">取引先</th><th data-sort="memo" data-base="摘要">摘要</th><th class="amt" data-sort="amount" data-base="金額">金額</th><th title="${MARK_ALL}">印</th></tr></tfoot>
+          <tfoot><tr><th class="chk"></th><th data-sort="date" data-base="伝番">伝番</th><th>証憑</th><th>税率</th><th data-sort="debit" data-base="借方">借方</th><th data-sort="credit" data-base="貸方">貸方</th><th data-sort="field" data-base="分野">分野</th><th data-sort="party" data-base="取引先">取引先</th><th data-sort="memo" data-base="摘要">摘要</th><th class="amt" data-sort="amount" data-base="金額">金額</th><th title="${MARK_ALL}">印</th></tr></tfoot>
         </table>
       </div>
       <div class="listnav" id="nav-bottom">${listNavHtml()}</div>
@@ -1241,6 +1246,7 @@ export function renderEntry() {
     nav.addEventListener("change", (e) => {
       if (e.target.matches("select[data-jump]")) { jumpToDate(e.target.value); e.target.value = ""; }
       if (e.target.matches("input[data-sticky]")) setSticky(e.target.checked);
+      if (e.target.matches("input[data-shoview]")) { try { localStorage.setItem("ledger.shoView", e.target.checked ? "1" : "0"); } catch {} document.querySelectorAll("input[data-shoview]").forEach((c) => { c.checked = e.target.checked; }); drawList(); return; }
       if (e.target.matches("input[data-nosal]")) { setNoSal(e.target.checked); document.querySelectorAll("input[data-nosal]").forEach((c) => { c.checked = e.target.checked; }); drawList(); }
     });
   });
@@ -1368,8 +1374,10 @@ function listNavHtml() {
     <button type="button" class="sub" data-nav="bottom">一番下へ ⇊</button>
     <select data-jump aria-label="日付を選んで移動"><option value="">日付を選んで移動…</option></select>
     <label class="note"><input type="checkbox" data-sticky ${stickyOn() ? "checked" : ""}> 見出しを固定</label>
-    ${noSalBox(getNoSal(), "")}`;
+    ${noSalBox(getNoSal(), "")}
+    <label class="note"><input type="checkbox" data-shoview ${shoViewOn() ? "checked" : ""}> 証憑一覧</label>`;
 }
+const shoViewOn = () => { try { return localStorage.getItem("ledger.shoView") === "1"; } catch { return false; } };
 function drawJumpOptions(list, groups) {
   if (groups) { // 日付の並びでないときは、まとまり（帯）へ移動する
     const o = groups.length ? `<option value="">まとまりを選んで移動…</option>` + groups.map((g, i) => `<option value="g:${i}">${esc(g.label)}（${g.n}件）</option>`).join("") : `<option value="">（この並びでは、日付の移動は使えません）</option>`;
@@ -1745,6 +1753,7 @@ function voucherRows(vo, alt, check) {
     html += `<tr data-vid="${esc(vo.id)}" class="${cls}${first ? " v1" : ""}${i < n - 1 ? " cont" : ""}">
       ${check ? `<td class="chk">${first ? `<input type="checkbox" aria-label="この仕訳を選ぶ"${sel.has(vo.id) ? " checked" : ""}>` : ""}</td>` : ""}
       <td class="num muted ${multi && first ? "first" : ""}">${first ? esc(vo.month + "-" + vo.seq) : ""}</td>
+      ${check ? `<td class="num muted">${first && vo.shoNo ? esc(vo.shoNo) + (vo.shoKept ? " ✓" : "") : ""}</td>` : ""}
       <td>${(() => { const l = [debits[i], credits[i]].find((x) => x && x.tax) || {}; return multi || first ? (l.tax ? esc(l.tax) + "%" : "ー") : ""; })()}</td>
       <td>${chipOf(debits[i])}</td>
       <td>${chipOf(credits[i])}</td>
@@ -1762,6 +1771,11 @@ function drawList() {
   const titleEl = $("list-title");
   if (!titleEl) return;
   $("m-title").textContent = `${state.month}月度`;
+  { const sw = $("shoview"), lw = $("listwrap");
+    if (sw && lw) {
+      if (shoViewOn()) { lw.hidden = true; sw.hidden = false; titleEl.textContent = `${state.month}月度の証憑`; renderShoView(sw, async () => { await loadVouchers(); drawList(); }); return; }
+      lw.hidden = false; sw.hidden = true;
+    } }
   const qv = norm($("list-q").value).trim();
   // 同じ日の中で、普通の記帳を先に、月次決算の仕訳をあとに並べる（月次決算のあとで普通の記帳を足しても、帯の上に入る）
   const list = state.vouchers.filter((vo) => (!qv || voucherText(vo).includes(qv)) && advMatch(vo)).map((vo, i) => ({ vo, i })).sort((a, b) => (a.vo.date < b.vo.date ? -1 : a.vo.date > b.vo.date ? 1 : (isMonthEndVoucher(a.vo) ? 1 : 0) - (isMonthEndVoucher(b.vo) ? 1 : 0) || a.i - b.i)).map((x) => x.vo);
@@ -1812,7 +1826,7 @@ function drawList() {
   shown.forEach((vo, vi) => {
     if (groups && (vi === 0 || sortInfo(shown[vi - 1], sort.key).g !== sortInfo(vo, sort.key).g)) {
       const g = groups[++gi];
-      html += `<tr class="grp" data-gi="${gi}"><td colspan="10"><div class="dh dh1 gh"><span class="d">${esc(g.label)}</span><span class="note">${g.n}件</span><span class="cum">合計 ¥${yen(g.sum)}</span></div></td></tr>`;
+      html += `<tr class="grp" data-gi="${gi}"><td colspan="11"><div class="dh dh1 gh"><span class="d">${esc(g.label)}</span><span class="note">${g.n}件</span><span class="cum">合計 ¥${yen(g.sum)}</span></div></td></tr>`;
       altIdx = 0;
     }
     if (byDate && vo.date !== curDate) {
@@ -1825,7 +1839,7 @@ function drawList() {
       const m = (n) => (n < 0 ? `¥-${yen(-n)}` : `¥${yen(n)}`), sg = (n) => (n > 0 ? `+¥${yen(n)}` : n < 0 ? `¥-${yen(-n)}` : "¥0");
       const cl = (n, f, c) => (n < 0 ? `<span class="${c}">${f(n)}</span>` : f(n));
       const incTxt = `収入 ${m(g.inc)}${g.inc > 0 && g.incBiz !== g.inc ? `（内事業 ${m(g.incBiz)}）` : ""}`;
-      html += `<tr class="day" data-date="${esc(curDate)}"><td colspan="10"><div class="dh dh1"><span class="d num">${esc(fmtMD(curDate))}</span>
+      html += `<tr class="day" data-date="${esc(curDate)}"><td colspan="11"><div class="dh dh1"><span class="d num">${esc(fmtMD(curDate))}</span>
         <span class="wd ${wdc}">${WD[wd]}</span>
         <span>支出 ${m(g.out)}（内事業 ${m(g.outBiz)}）</span>
         <span>${incTxt}</span>
@@ -1834,7 +1848,7 @@ function drawList() {
         <span class="cum">累計収支 ${cl(g.cum, sg, "hl-cneg")}（内事業 ${cl(g.cumBiz, sg, "hl-cneg")}）</span></div></td></tr>`;
       altIdx = 0;
     }
-    if (byDate && !bandDone && isMonthEndVoucher(vo)) { bandDone = true; html += `<tr class="mebandrow"><td colspan="10"><div class="meband">── 月次決算 ──</div></td></tr>`; altIdx = 0; }
+    if (byDate && !bandDone && isMonthEndVoucher(vo)) { bandDone = true; html += `<tr class="mebandrow"><td colspan="11"><div class="meband">── 月次決算 ──</div></td></tr>`; altIdx = 0; }
     html += voucherRows(vo, altIdx % 2 === 1, true);
     altIdx++;
   });
@@ -1845,7 +1859,7 @@ function drawList() {
     [...dayAgg.keys()].sort().forEach((d) => { const g = dayAgg.get(d); T.out += g.out; T.outBiz += g.outBiz; T.inc += g.inc; T.incBiz += g.incBiz; last = g; });
     const m = (n) => (n < 0 ? `¥-${yen(-n)}` : `¥${yen(n)}`), sg = (n) => (n > 0 ? `+¥${yen(n)}` : n < 0 ? `¥-${yen(-n)}` : "¥0");
     const cl = (n) => (n < 0 ? `<span class="hl-cneg">${sg(n)}</span>` : sg(n));
-    totHtml = `<tr class="mtot"><td colspan="10"><div class="dh dh1 tot"><span class="d">${esc(state.month)}月度 合計${nsOn ? '<span class="note">（給与面を除く）</span>' : ""}</span><span class="note">${state.vouchers.length}件</span>
+    totHtml = `<tr class="mtot"><td colspan="11"><div class="dh dh1 tot"><span class="d">${esc(state.month)}月度 合計${nsOn ? '<span class="note">（給与面を除く）</span>' : ""}</span><span class="note">${state.vouchers.length}件</span>
       <span>支出合計 ${m(T.out)}（内事業 ${m(T.outBiz)}）</span><span>収入合計 ${m(T.inc)}（内事業 ${m(T.incBiz)}）</span>
       <span class="cum">累計収支 ${cl(last.cum)}（内事業 ${cl(last.cumBiz)}）</span></div></td></tr>`;
     html = desc ? totHtml + html : html + totHtml; // 新しい順のときは、月の合計を一番上に

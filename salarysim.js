@@ -1,15 +1,15 @@
 // 給与シミュレーション（給与タブの中）：給与 → 通勤手当を除く → 渡す元の額 → 払うもの → 生活費支給 → 残り（ゼロが正解）
 // 保存先 meta/salarySim = { months:{ "2026-12":{vals,recover,exVals,irr:[{id,name,amount,date,mode,debitAccId,bankId,voucherId}]} }, extras:[{id,name,amount}], useLoans }
-import { state, col, loadAllVouchers, fetchMonthVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I42";
-import { $, esc, yen, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I42";
+import { state, col, loadAllVouchers, fetchMonthVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I46";
+import { $, esc, yen, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I46";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I42";
-import { loadLoans } from "./payments.js?v=0.2I42";
-import { payIn } from "./loancore.js?v=0.2I42";
-import { loanPaidMap } from "./paycore.js?v=0.2I42";
-import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I42";
-import { loadTaxPlan } from "./residenttax.js?v=0.2I42";
-import { isCash } from "./cashflow.js?v=0.2I42";
+import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I46";
+import { loadLoans } from "./payments.js?v=0.2I46";
+import { payIn } from "./loancore.js?v=0.2I46";
+import { loanPaidMap } from "./paycore.js?v=0.2I46";
+import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I46";
+import { loadTaxPlan } from "./residenttax.js?v=0.2I46";
+import { isCash } from "./cashflow.js?v=0.2I46";
 
 let YM = "";
 const rid = () => "ex_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
@@ -39,7 +39,7 @@ export function actualSalary(list, ym, commuteLabel) {
     if ((a.no === 94 || a.no === 95)) ded += l.side === "debit" ? l.amount : -l.amount;
     if (l.side === "credit" && (a.no === 25 || a.no === 49) && (/通勤手当/.test(l.memo || "") || (commuteLabel && (l.memo || "").startsWith(commuteLabel)))) commute += l.amount;
   });
-  return { id: v.id, date: v.date, net, ded, pay: net + ded, commute, base: net - commute };
+  return { id: v.id, date: v.date, net, ded, pay: net + ded, commute, base: net - commute, v };
 }
 // 生活費支給（76）の仕訳：その月に払ったもの
 export function actualLife(list, ym) {
@@ -52,6 +52,21 @@ export function actualLife(list, ym) {
   return { amount, dates: dates.sort() };
 }
 
+// 記帳済みの給与の仕訳から、項目ごとの金額を取り出す（保存した数字がないときの代わり）
+function deriveVals(v, items) {
+  const vals = {}; let recover = 0;
+  items.forEach((it) => {
+    let s = 0;
+    (v.lines || []).forEach((l) => {
+      const m = l.memo || "", hit = m === it.label || m.startsWith(it.label);
+      if (it.group === "pay") { if (l.side === "credit" && hit) s += l.amount; }
+      else if (l.side === "debit" && hit) s += l.amount; else if (l.side === "credit" && m.startsWith(it.label + "の還付")) s -= l.amount;
+    });
+    vals[it.key] = s ? String(s) : "";
+  });
+  (v.lines || []).forEach((l) => { const a = state.accountsById[l.accId]; if (a && a.no === 25 && l.side === "credit") recover += l.amount; });
+  return { vals, recover: String(recover) };
+}
 const chip = (cls, t) => `<span class="chip ${cls}">${esc(t)}</span>`;
 const done = (d, extra) => chip("biz", `支払い済み${d ? `（${md(d)}）` : ""}${extra || ""}`);
 const wait = (t) => chip("late", t);
@@ -68,30 +83,36 @@ export async function renderSalarySim(host) {
   const rec0 = balance25(list, lastDayOfPrevMonth(payDate));
   const W = { vals: { ...(base.vals || {}) }, recover: saved && saved.recover !== undefined ? saved.recover : rec0, exVals: { ...(base.exVals || {}) }, irr: saved && saved.irr ? saved.irr.map((x) => ({ ...x })) : [] };
   const items = cfg.items;
+  const commuteLabel0 = (items.find((i) => i.commute) || {}).label || "通勤手当";
+  const act = actualSalary(list, YM, commuteLabel0), LOCK = !!act;
+  if (LOCK) { // 記帳済みの給与は、確定した数字を出す（予定の数字は使わない）
+    const d = saved && saved.actual ? { vals: saved.vals || {}, recover: saved.recover !== undefined ? saved.recover : "0" } : deriveVals(act.v, items);
+    W.vals = { ...d.vals }; W.recover = d.recover;
+  }
   const commuteLabel = (items.find((i) => i.commute) || {}).label || "通勤手当";
   const taxes = await loadTaxPlan(YM).catch(() => []);
   const loanRows = sim.useLoans ? loans.filter((l) => l.deduct).map((l) => ({ id: l.id, name: l.name, amount: payIn(l, keyOfYm(YM)) })).filter((x) => x.amount) : [];
   const paidMap = loanPaidMap(list);
-  const act = actualSalary(list, YM, commuteLabel), life = actualLife(list, YM);
+  const life = actualLife(list, YM);
   const compute = () => simulateSalary({ items, vals: W.vals, recover: W.recover, extras: sim.extras, exVals: W.exVals, loanDeduct: loanRows.reduce((s, l) => s + l.amount, 0), taxes, irr: W.irr });
-  const row = (it) => `<div class="simrow"><span>${esc(it.label)}</span><input type="text" inputmode="numeric" data-k="${esc(it.key)}" value="${esc(W.vals[it.key] ?? "")}" placeholder="0"></div>`;
+  const row = (it) => `<div class="simrow"><span>${esc(it.label)}</span><input type="text" inputmode="numeric" data-k="${esc(it.key)}" value="${esc(W.vals[it.key] ?? "")}" placeholder="0"${LOCK ? " disabled" : ""}></div>`;
   host.innerHTML = `<section class="panel">
     <div class="actions" style="justify-content:flex-start;flex-wrap:wrap;align-items:center">
       <h3 style="margin:0"><span class="bar"></span>${pm}月${cfg.payDay}日支給（${wm}月分）</h3>
       <input type="month" id="sm-ym" value="${esc(YM)}">
-      <button type="button" class="sub" id="sm-copy">前月の数字を写す</button>
+      ${LOCK ? "" : `<button type="button" class="sub" id="sm-copy">前月の数字を写す</button>`}
       <button type="button" class="sub" id="sm-cfg">「給与から引く額」の設定</button></div>
-    ${act ? `<p class="ok">✓ ${esc(act.date)}に記帳した、実際の給与があります。下の「実際」の列に出ています（上の入力欄は、予定の数字です）</p>` : saved ? "" : `<p class="note">この月の数字はまだ保存していません。前月の数字を初期値にしています。</p>`}
+    ${act ? `<p class="ok">✓ ${esc(act.date)}に記帳済みです。給与の数字は確定していて、動かせません（記帳画面で給与の仕訳を削除すると、予定の数字に戻せます）</p>` : saved ? "" : `<p class="note">この月の数字はまだ保存していません。前月の数字を初期値にしています。</p>`}
     <div class="gcards">
-      <div class="gcard"><h4>支給（予定）</h4>${items.filter((i) => i.group === "pay").map(row).join("")}
-        <div class="simrow"><span>仮払交通費の回収（先月末の残高）</span><input type="text" inputmode="numeric" id="sm-rec" value="${esc(W.recover)}"></div>
+      <div class="gcard"><h4>${LOCK ? "支給（記帳済み・確定）" : "支給（予定）"}</h4>${items.filter((i) => i.group === "pay").map(row).join("")}
+        <div class="simrow"><span>仮払交通費の回収（先月末の残高）</span><input type="text" inputmode="numeric" id="sm-rec" value="${esc(W.recover)}"${LOCK ? " disabled" : ""}></div>
         <div class="simtot"><span>支給額計</span><strong id="sm-pay"></strong></div></div>
-      <div class="gcard"><h4>控除（予定）</h4>${items.filter((i) => i.group === "ded").map(row).join("")}
+      <div class="gcard"><h4>${LOCK ? "控除（記帳済み・確定）" : "控除（予定）"}</h4>${items.filter((i) => i.group === "ded").map(row).join("")}
         <div class="simtot"><span>控除額計</span><strong id="sm-ded"></strong></div></div></div>
     <div class="tablewrap"><table class="tbl" id="sm-flow" style="min-width:0"><thead><tr><th>項目</th><th class="amt">予定</th><th class="amt">実際</th><th>状態</th></tr></thead><tbody id="sm-flowb"></tbody></table></div>
     <p class="note">「予定」は上の入力欄と設定から、「実際」は記帳した仕訳から自動で出ます。手取りから通勤手当（仮払の回収＋雑収入）の全体を除いた額が、家族に渡す元の額です。「渡す元の残り」が0円になれば正解です。</p>
     <p id="sm-msg" class="note"></p>
-    <div class="actions" style="justify-content:flex-start"><button type="button" class="primary" id="sm-save">この月の数字を保存</button><button type="button" class="sub" id="sm-apply">給与の入力欄に写す</button></div></section>`;
+    <div class="actions" style="justify-content:flex-start"><button type="button" class="primary" id="sm-save">${LOCK ? "追加の引く項目などを保存" : "この月の数字を保存"}</button>${LOCK ? "" : `<button type="button" class="sub" id="sm-apply">給与の入力欄に写す</button>`}</div></section>`;
   let tmr = null;
   const snap = () => ({ vals: W.vals, recover: W.recover, exVals: W.exVals, irr: W.irr, ...(saved && saved.actual ? { actual: saved.actual, date: saved.date } : {}) });
   const auto = () => {
@@ -119,7 +140,7 @@ export async function renderSalarySim(host) {
     h += T("渡す元の額", yen(r.base), act ? yen(act.base) : "—", "", "sub");
     h += sec("2. 渡す元から払うもの");
     loanRows.forEach((l) => { const p = paidMap.get(l.id + "|" + keyOfYm(YM)); h += T(`借入返済：${esc(l.name)}`, yen(l.amount), p ? yen(l.amount) : "—", p ? done(p.date) : wait("未払い")); });
-    taxes.forEach((t) => { h += T(`${esc(t.kindName)} 第${t.n}期<div class="note">納期限 ${esc(md(t.baseDue))}${t.due !== t.baseDue ? ` → ${esc(md(t.due))}` : ""}</div>`, yen(t.amount), t.paid ? yen(t.amount) : "—", t.paid ? done(t.paidDate) : `${wait("未払い")} <button type="button" class="sub" data-gotax="1">納付タブへ</button>`); });
+    taxes.forEach((t) => { h += T(`${esc(t.kindName)} 第${t.n}期<div class="note">納期限 ${esc(md(t.baseDue))}${t.due !== t.baseDue ? ` → ${esc(md(t.due))}` : ""}${t.offset ? `／総額 ${yen(t.full)}、うち充当 ${yen(t.offset)}` : ""}</div>`, yen(t.amount), t.paid ? yen(t.amount) : "—", t.paid ? done(t.paidDate) : `${wait("未払い")} <button type="button" class="sub" data-gotax="1">納付タブへ</button>`); });
     r.exLines.forEach((e) => { h += T(`${esc(e.name)}<div class="note">設定の項目</div>`, `<input type="text" inputmode="numeric" data-x="${esc(e.id)}" value="${esc(W.exVals[e.id] ?? e.amount)}" style="width:90px;text-align:right">`, "—", chip("gy", "画面の数字")); });
     W.irr.forEach((x) => { h += T(`${esc(x.name)}<div class="note">追加の引く項目 <button type="button" class="sub" data-irrdel="${esc(x.id)}">消す</button></div>`, yen(N(x.amount)), x.mode === "voucher" && x.voucherId ? yen(N(x.amount)) : "—", x.mode === "voucher" ? (x.voucherId ? done(x.date, "・仕訳あり") : wait("仕訳なし")) : chip("gy", `画面の数字のみ${x.date ? `（${md(x.date)}）` : ""}`)); });
     h += `<tr><td colspan="4"><button type="button" class="sub" id="sm-irradd">＋ 追加の引く項目を足す</button></td></tr>`;
@@ -132,7 +153,7 @@ export async function renderSalarySim(host) {
     $("sm-flowb").innerHTML = h;
     $("sm-flowb").querySelectorAll("input[data-x]").forEach((i) => i.addEventListener("input", () => { W.exVals[i.dataset.x] = i.value; auto(); }));
     $("sm-flowb").querySelectorAll("input[data-x]").forEach((i) => i.addEventListener("change", () => upd()));
-    $("sm-flowb").querySelectorAll("[data-gotax]").forEach((b) => b.addEventListener("click", () => import("./salary.js?v=0.2I42").then((m) => m.openTaxTab())));
+    $("sm-flowb").querySelectorAll("[data-gotax]").forEach((b) => b.addEventListener("click", () => import("./salary.js?v=0.2I46").then((m) => m.openTaxTab())));
     $("sm-flowb").querySelectorAll("[data-irrdel]").forEach((b) => b.addEventListener("click", () => irrDelete(b.dataset.irrdel)));
     const ia = $("sm-irradd"); if (ia) ia.addEventListener("click", irrForm);
     const lb = $("sm-life"); if (lb) lb.addEventListener("click", () => lifeForm(remAct === null ? r.family : Math.max(remAct, 0)));
@@ -227,7 +248,7 @@ export async function renderSalarySim(host) {
   $("sm-rec").addEventListener("input", (e) => { W.recover = e.target.value; upd(); auto(); });
   upd();
   $("sm-ym").addEventListener("change", (e) => { if (e.target.value) { YM = e.target.value; renderSalarySim(host); } });
-  $("sm-copy").addEventListener("click", () => {
+  if ($("sm-copy")) $("sm-copy").addEventListener("click", () => {
     const p = lastSaved(sim.months, YM);
     if (!p) { $("sm-msg").textContent = "保存した前月以前の数字がありません。"; return; }
     sim.months[YM] = { vals: p.vals, exVals: p.exVals, recover: W.recover, irr: W.irr }; renderSalarySim(host);
@@ -236,7 +257,7 @@ export async function renderSalarySim(host) {
     sim.months[YM] = snap();
     try { await saveSim(); $("sm-msg").textContent = "保存しました。"; } catch (err) { showError("保存できませんでした：" + (err.code || err.message)); }
   });
-  $("sm-apply").addEventListener("click", () => {
+  if ($("sm-apply")) $("sm-apply").addEventListener("click", () => {
     if (!window.confirm("この数字を、給与の入力欄に写します。入力済みの欄は上書きされます。よろしいですか？")) return;
     applySalarySim(YM, W.vals);
   });

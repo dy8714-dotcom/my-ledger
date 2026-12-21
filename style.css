@@ -631,3 +631,4 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 .wkfix { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 12px; margin: 8px 0; font-size: 13px; }
 .tbl .lm { display: block; font-size: 11px; color: #6b7280; margin: 2px 0 0 2px; line-height: 1.3; }
 .nosal { white-space: nowrap; }
+.tbl tr.shoomit td { background: #f6f4ee; color: #888; }
