@@ -1,10 +1,10 @@
 // 給与入力（手順I11b）：給与明細と同じ並びで入力し、複合仕訳を1枚作る（kind="salary"）
-import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I46";
-import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I46";
-import { renderTax } from "./residenttax.js?v=0.2I46";
-import { renderClean } from "./salaryclean.js?v=0.2I46";
-import { renderSalarySim } from "./salarysim.js?v=0.2I46";
-import { shiftBusiness } from "./holidays.js?v=0.2I46";
+import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I48";
+import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I48";
+import { renderTax } from "./residenttax.js?v=0.2I48";
+import { renderClean } from "./salaryclean.js?v=0.2I48";
+import { renderSalarySim } from "./salarysim.js?v=0.2I48";
+import { shiftBusiness } from "./holidays.js?v=0.2I48";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);

@@ -1,28 +1,28 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I46";
-import { downloadFullBackup } from "./backup.js?v=0.2I46";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I46";
-import { printSelectedOnly } from "./print.js?v=0.2I46";
-import { renderSideBal } from "./sidebal.js?v=0.2I46";
-import { renderSideBud } from "./sidebud.js?v=0.2I46";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I46";
-import { savePatterns } from "./patsettings.js?v=0.2I46";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I46";
-import { sameAsLast } from "./inputhist.js?v=0.2I46";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I46";
-import { isBizExpense, newShoNo, renderShoView } from "./shoken.js?v=0.2I46";
-import { renderRecBanner } from "./recurring.js?v=0.2I46";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I46";
-import { askClosedConfirm } from "./monthend.js?v=0.2I46";
-import { isClosed } from "./state.js?v=0.2I46";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I48";
+import { downloadFullBackup } from "./backup.js?v=0.2I48";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I48";
+import { printSelectedOnly } from "./print.js?v=0.2I48";
+import { renderSideBal } from "./sidebal.js?v=0.2I48";
+import { renderSideBud } from "./sidebud.js?v=0.2I48";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I48";
+import { savePatterns } from "./patsettings.js?v=0.2I48";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I48";
+import { sameAsLast } from "./inputhist.js?v=0.2I48";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I48";
+import { isBizExpense, newShoNo, renderShoView } from "./shoken.js?v=0.2I48";
+import { renderRecBanner } from "./recurring.js?v=0.2I48";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I48";
+import { askClosedConfirm } from "./monthend.js?v=0.2I48";
+import { isClosed } from "./state.js?v=0.2I48";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I46";
-import { candidates, relevantNos } from "./settle.js?v=0.2I46";
-import { createCombo } from "./combo.js?v=0.2I46";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I46";
+  from "./util.js?v=0.2I48";
+import { candidates, relevantNos } from "./settle.js?v=0.2I48";
+import { createCombo } from "./combo.js?v=0.2I48";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I48";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I46";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I48";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
@@ -693,7 +693,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       const c = credit.getValue().id;
       if (!d) return { error: "借方の科目を選んでください。" };
       if (!c) return { error: "貸方の科目を選んでください。" };
-      if (d === c) return { error: "借方と貸方に同じ科目は使えません。" };
+      if (d === c && (state.accountsById[d] || {}).no !== 94) return { error: "借方と貸方に同じ科目は使えません。" }; // 94 税金だけは、借方・貸方とも同じでよい（還付金・過誤納金の充当で払った税金の記録）
       const amount = parseAmount(amountEl.value);
       if (!(amount > 0)) return { error: "金額は1円以上の数字で入れてください。" };
       const tax = parseInt(taxEl.value, 10);
