@@ -1,6 +1,6 @@
 // 週間タブの計算（画面に依存しない部分）：週の範囲、P/L（3通りの見方）、B/S の週の初めと終わり、C/F（営業・投資・財務）
-import { matchesRec } from "./recurring.js?v=0.2I39";
-import { voucherCash, classify, CF_ROWS, isCash } from "./cashflow.js?v=0.2I39";
+import { matchesRec } from "./recurring.js?v=0.2I40";
+import { voucherCash, classify, CF_ROWS, isCash } from "./cashflow.js?v=0.2I40";
 
 // ---------- 日付 ----------
 const P = (s) => { const [y, m, d] = s.split("-").map((x) => parseInt(x, 10)); return new Date(y, m - 1, d); };

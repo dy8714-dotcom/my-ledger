@@ -1,7 +1,8 @@
 // C/F（キャッシュフロー）：CF計算書（営業・投資・財務）と、日別の資金の動き（I9a）
-import { state, loadAllVouchers } from "./state.js?v=0.2I39";
-import { $, esc, yen, shiftMonth, showError } from "./util.js?v=0.2I39";
-import { bsAt, compareMonth } from "./statements.js?v=0.2I39";
+import { state, loadAllVouchers } from "./state.js?v=0.2I40";
+import { $, esc, yen, shiftMonth, showError } from "./util.js?v=0.2I40";
+import { bsAt, compareMonth } from "./statements.js?v=0.2I40";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I40";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const keyOf = (i) => String(Math.floor(i / 12)).padStart(2, "0") + "." + ((i % 12) + 1);
@@ -76,7 +77,7 @@ export function voucherCash(v, accountsById) {
 }
 
 // S〜E月（通し番号）の集計。戻り値 { rows:{key:{total, accs:{id:{amt, parties}}}}, g:{op,inv,fin}, net, opening }
-export function computeCF(list, accountsById, S, E) {
+export function computeCF(list, accountsById, S, E, noSal = false) {
   const rows = {};
   CF_ROWS.forEach((r) => { rows[r.key] = { total: 0, accs: {} }; });
   let opening = 0;
@@ -87,6 +88,7 @@ export function computeCF(list, accountsById, S, E) {
     if (!vc.hasCash) return;
     if (vc.opening) { opening += vc.cash; return; }
     vc.parts.forEach((p) => {
+      if (noSal && isSalAcc(p.a)) return;
       const key = classify(p.a, p.l);
       const r = rows[key];
       r.total += p.eff;
@@ -154,6 +156,7 @@ function bar(st, X, Yk, sub) {
     <div class="seg" id="cf-sub"><button type="button" data-sub="stmt" class="${sub === "stmt" ? "on" : ""}">CF計算書</button><button type="button" data-sub="daily" class="${sub === "daily" ? "on" : ""}">日別の資金の動き</button></div>
     ${sub === "stmt" ? `<span class="note">比べる月：</span><div class="seg" id="cf-cmp">${cmpOpts.map(([k, n]) => `<button type="button" data-cmp="${k}" class="${st.cmp === k ? "on" : ""}">${n}</button>`).join("")}</div>
     ${st.cmp === "custom" ? `<input type="month" id="cf-cmpm" value="${ymOf(idxOf(Yk))}">` : `<span class="note">（${esc(labelOf(idxOf(Yk)))}）</span>`}` : ""}
+    ${sub === "stmt" ? noSalBox(getNoSal()) : ""}
     <button type="button" class="sub" id="cf-csv">CSV</button><button type="button" class="sub" id="cf-print">印刷</button>
   </div>`;
 }
@@ -167,6 +170,8 @@ function draw(list) {
   if (state.cfSub === "daily") csv = drawDaily(list, st, X, Yk);
   else csv = drawStmt(list, st, X, Y, Yk, y0, acc);
 
+  const nb = document.querySelector("#view input[data-nosal]");
+  if (nb) nb.addEventListener("change", () => { setNoSal(nb.checked); draw(list); });
   $("cf-prev").addEventListener("click", () => { st.month = shiftMonth(st.month, -1); draw(list); });
   $("cf-next").addEventListener("click", () => { st.month = shiftMonth(st.month, 1); draw(list); });
   $("cf-sub").addEventListener("click", (e) => { const b = e.target.closest("button[data-sub]"); if (b) { state.cfSub = b.dataset.sub; draw(list); } });
@@ -196,7 +201,8 @@ function draw(list) {
 }
 
 function drawStmt(list, st, X, Y, Yk, y0, acc) {
-  const cols = [computeCF(list, acc, X, X), computeCF(list, acc, Y, Y), computeCF(list, acc, y0, X)];
+  const ns = getNoSal();
+  const cols = [computeCF(list, acc, X, X, ns), computeCF(list, acc, Y, Y, ns), computeCF(list, acc, y0, X, ns)];
   const starts = [cashBalance(list, acc, X - 1), cashBalance(list, acc, Y - 1), cashBalance(list, acc, y0 - 1)];
   const ends = [cashBalance(list, acc, X), cashBalance(list, acc, Y), cashBalance(list, acc, X)];
   const partyName = (id) => id ? ((state.parties || []).find((p) => p.id === id) || {}).name || "（削除された取引先）" : "（取引先なし）";
@@ -229,17 +235,19 @@ function drawStmt(list, st, X, Y, Yk, y0, acc) {
     });
     body += mk(totalLabel, cols.map((c) => c.g[g]), "sub");
   });
-  body += mk("現金・預金の増減（営業＋投資＋財務）", cols.map((c) => c.net), "tot");
-  if (cols.some((c) => c.opening)) body += mk("期首残高の計上（元入金）", cols.map((c) => c.opening), "");
-  body += mk("はじめの現金・預金（累計の列は年初）", starts, "", false);
-  body += mk("終わりの現金・預金（月末）", ends, "tot", false);
+  body += mk(ns ? "現金・預金の増減（給与面を除く）" : "現金・預金の増減（営業＋投資＋財務）", cols.map((c) => c.net), "tot");
+  if (!ns && cols.some((c) => c.opening)) body += mk("期首残高の計上（元入金）", cols.map((c) => c.opening), "");
+  if (!ns) {
+    body += mk("はじめの現金・預金（累計の列は年初）", starts, "", false);
+    body += mk("終わりの現金・預金（月末）", ends, "tot", false);
+  }
 
   const okC = starts[0] + cols[0].net + cols[0].opening === ends[0];
   const okP = starts[1] + cols[1].net + cols[1].opening === ends[1];
   const okY = starts[2] + cols[2].net + cols[2].opening === ends[2];
   const ok = okC && okP && okY;
   const fcf = cols.map((c) => c.g.op + c.g.inv);
-  const check = `<div class="${ok ? "okbadge" : "warnbadge"}" id="cf-check">現金の増減が、B/Sの現金・預金の増減と ${ok ? "一致 ✓" : "合いません ✗（当月 " + (okC ? "✓" : "✗") + " ／ 比較月 " + (okP ? "✓" : "✗") + " ／ 今年 " + (okY ? "✓" : "✗") + "）"}　　フリーキャッシュフロー（営業＋投資）：${yen(fcf[0])}</div>`;
+  const check = ns ? `<div class="note">給与面を除いた数字です（給与・税金・社会保険・借入返済・生活費支給を除いています）。現金残高との一致確認は、チェックを外すと出ます。　　フリーキャッシュフロー（営業＋投資）：${yen(fcf[0])}</div>` : `<div class="${ok ? "okbadge" : "warnbadge"}" id="cf-check">現金の増減が、B/Sの現金・預金の増減と ${ok ? "一致 ✓" : "合いません ✗（当月 " + (okC ? "✓" : "✗") + " ／ 比較月 " + (okP ? "✓" : "✗") + " ／ 今年 " + (okY ? "✓" : "✗") + "）"}　　フリーキャッシュフロー（営業＋投資）：${yen(fcf[0])}</div>`;
 
   $("view").innerHTML = bar(st, X, Yk, "stmt") + `<div class="note" style="margin:-4px 0 10px">${check}</div>
     <section class="panel nopad"><div class="tablewrap"><table class="tbl tb st cft"><colgroup><col style="width:40%"><col style="width:15%"><col style="width:15%"><col style="width:15%"><col style="width:15%"></colgroup>
@@ -263,7 +271,7 @@ function drawStmt(list, st, X, Y, Yk, y0, acc) {
       L.push([q(title), q(totalLabel), "", t[0], t[1], t[0] - t[1], t[2]].join(","));
     });
     L.push([q("合計"), q("現金・預金の増減"), "", cols[0].net, cols[1].net, cols[0].net - cols[1].net, cols[2].net].join(","));
-    L.push([q("合計"), q("月末の現金・預金"), "", ends[0], ends[1], ends[0] - ends[1], ends[2]].join(","));
+    if (!ns) L.push([q("合計"), q("月末の現金・預金"), "", ends[0], ends[1], ends[0] - ends[1], ends[2]].join(","));
     return L;
   };
 }

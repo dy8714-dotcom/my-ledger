@@ -1,26 +1,27 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I39";
-import { downloadFullBackup } from "./backup.js?v=0.2I39";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I39";
-import { printSelectedOnly } from "./print.js?v=0.2I39";
-import { renderSideBal } from "./sidebal.js?v=0.2I39";
-import { renderSideBud } from "./sidebud.js?v=0.2I39";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I39";
-import { savePatterns } from "./patsettings.js?v=0.2I39";
-import { sameAsLast } from "./inputhist.js?v=0.2I39";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I39";
-import { renderRecBanner } from "./recurring.js?v=0.2I39";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I39";
-import { askClosedConfirm } from "./monthend.js?v=0.2I39";
-import { isClosed } from "./state.js?v=0.2I39";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I40";
+import { downloadFullBackup } from "./backup.js?v=0.2I40";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I40";
+import { printSelectedOnly } from "./print.js?v=0.2I40";
+import { renderSideBal } from "./sidebal.js?v=0.2I40";
+import { renderSideBud } from "./sidebud.js?v=0.2I40";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I40";
+import { savePatterns } from "./patsettings.js?v=0.2I40";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I40";
+import { sameAsLast } from "./inputhist.js?v=0.2I40";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I40";
+import { renderRecBanner } from "./recurring.js?v=0.2I40";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I40";
+import { askClosedConfirm } from "./monthend.js?v=0.2I40";
+import { isClosed } from "./state.js?v=0.2I40";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I39";
-import { candidates, relevantNos } from "./settle.js?v=0.2I39";
-import { createCombo } from "./combo.js?v=0.2I39";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I39";
+  from "./util.js?v=0.2I40";
+import { candidates, relevantNos } from "./settle.js?v=0.2I40";
+import { createCombo } from "./combo.js?v=0.2I40";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I40";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I39";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I40";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
@@ -1240,6 +1241,7 @@ export function renderEntry() {
     nav.addEventListener("change", (e) => {
       if (e.target.matches("select[data-jump]")) { jumpToDate(e.target.value); e.target.value = ""; }
       if (e.target.matches("input[data-sticky]")) setSticky(e.target.checked);
+      if (e.target.matches("input[data-nosal]")) { setNoSal(e.target.checked); document.querySelectorAll("input[data-nosal]").forEach((c) => { c.checked = e.target.checked; }); drawList(); }
     });
   });
   $("sel-all").addEventListener("change", (e) => {
@@ -1365,7 +1367,8 @@ function listNavHtml() {
     <button type="button" class="sub" data-nav="next">次へ ▶</button>
     <button type="button" class="sub" data-nav="bottom">一番下へ ⇊</button>
     <select data-jump aria-label="日付を選んで移動"><option value="">日付を選んで移動…</option></select>
-    <label class="note"><input type="checkbox" data-sticky ${stickyOn() ? "checked" : ""}> 見出しを固定</label>`;
+    <label class="note"><input type="checkbox" data-sticky ${stickyOn() ? "checked" : ""}> 見出しを固定</label>
+    ${noSalBox(getNoSal(), "")}`;
 }
 function drawJumpOptions(list, groups) {
   if (groups) { // 日付の並びでないときは、まとまり（帯）へ移動する
@@ -1792,11 +1795,13 @@ function drawList() {
   let altIdx = 0;
   // 日ごとの支出・収入（内事業）と、月の頭からの累計（絞り込みに関係なく、その月全体で数える）
   const dayAgg = new Map();
+  const nsOn = getNoSal();
   state.vouchers.forEach((x) => {
     const g = dayAgg.get(x.date) || { out: 0, outBiz: 0, inc: 0, incBiz: 0, cum: 0, cumBiz: 0 };
     x.lines.forEach((l) => {
       const a = state.accountsById[l.accId];
       if (!a) return;
+      if (nsOn && isSalAcc(a)) return;
       if (l.side === "debit" && a.kind === "expense") { g.out += l.amount; if (l.biz === "biz") g.outBiz += l.amount; }
       if (l.side === "credit" && a.kind === "revenue") { g.inc += l.amount; if (l.biz === "biz") g.incBiz += l.amount; }
     });
@@ -1840,7 +1845,7 @@ function drawList() {
     [...dayAgg.keys()].sort().forEach((d) => { const g = dayAgg.get(d); T.out += g.out; T.outBiz += g.outBiz; T.inc += g.inc; T.incBiz += g.incBiz; last = g; });
     const m = (n) => (n < 0 ? `¥-${yen(-n)}` : `¥${yen(n)}`), sg = (n) => (n > 0 ? `+¥${yen(n)}` : n < 0 ? `¥-${yen(-n)}` : "¥0");
     const cl = (n) => (n < 0 ? `<span class="hl-cneg">${sg(n)}</span>` : sg(n));
-    totHtml = `<tr class="mtot"><td colspan="10"><div class="dh dh1 tot"><span class="d">${esc(state.month)}月度 合計</span><span class="note">${state.vouchers.length}件</span>
+    totHtml = `<tr class="mtot"><td colspan="10"><div class="dh dh1 tot"><span class="d">${esc(state.month)}月度 合計${nsOn ? '<span class="note">（給与面を除く）</span>' : ""}</span><span class="note">${state.vouchers.length}件</span>
       <span>支出合計 ${m(T.out)}（内事業 ${m(T.outBiz)}）</span><span>収入合計 ${m(T.inc)}（内事業 ${m(T.incBiz)}）</span>
       <span class="cum">累計収支 ${cl(last.cum)}（内事業 ${cl(last.cumBiz)}）</span></div></td></tr>`;
     html = desc ? totHtml + html : html + totHtml; // 新しい順のときは、月の合計を一番上に

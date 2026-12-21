@@ -1,7 +1,8 @@
 // B/S（貸借対照表）と P/L（損益計算書）。月ごとに、前月・昨年の同じ月・好きな月と比べられる
-import { state, loadAllVouchers } from "./state.js?v=0.2I39";
-import { $, esc, yen, accChip, shiftMonth, showError } from "./util.js?v=0.2I39";
-import { computeTrial, equityParts } from "./trial.js?v=0.2I39";
+import { state, loadAllVouchers } from "./state.js?v=0.2I40";
+import { $, esc, yen, accChip, shiftMonth, showError } from "./util.js?v=0.2I40";
+import { computeTrial, equityParts } from "./trial.js?v=0.2I40";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I40";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 export const keyOf = (idx) => String(Math.floor(idx / 12)).padStart(2, "0") + "." + ((idx % 12) + 1);
@@ -51,7 +52,7 @@ export function stageOf(a, line) {
 }
 
 // S〜E月の損益。scope: all / biz / life。戻り値 items[段階][accId]= {a, rev, exp}（rev・exp は自然な向きの金額）
-export function plCalc(list, accountsById, S, E, scope) {
+export function plCalc(list, accountsById, S, E, scope, noSal = false) {
   const items = { 1: {}, 2: {}, 3: {}, 4: {}, 5: {} };
   list.forEach((v) => {
     const mi = idxOf(v.month);
@@ -59,6 +60,7 @@ export function plCalc(list, accountsById, S, E, scope) {
     (v.lines || []).forEach((l) => {
       const a = accountsById[l.accId];
       if (!a || (a.kind !== "revenue" && a.kind !== "expense")) return;
+      if (noSal && isSalAcc(a)) return;
       const isBiz = a.no === 48 || l.biz === "biz";
       if (scope === "biz" && !isBiz) return;
       if (scope === "life" && isBiz) return;
@@ -232,11 +234,13 @@ const STAGES = [
 export function plColumns(list, accountsById, st) {
   const X = idxOf(st.month), Y = idxOf(compareMonth(st.month, st));
   const y0 = X - (X % 12);
-  return [plCalc(list, accountsById, X, X, st.scope), plCalc(list, accountsById, Y, Y, st.scope), plCalc(list, accountsById, y0, X, st.scope)];
+  const ns = st.noSal === undefined ? false : st.noSal;
+  return [plCalc(list, accountsById, X, X, st.scope, ns), plCalc(list, accountsById, Y, Y, st.scope, ns), plCalc(list, accountsById, y0, X, st.scope, ns)];
 }
 
 function drawPL(list) {
   const st = stOf();
+  st.noSal = getNoSal();
   const X = idxOf(st.month), Yk = compareMonth(st.month, st), Y = idxOf(Yk), y0 = X - (X % 12);
   const cols = plColumns(list, state.accountsById, st); // [当月, 比較月, 今年の累計]
   const scopes = [["all", "全体"], ["biz", "事業だけ"], ["life", "生活だけ"]];
@@ -274,7 +278,8 @@ function drawPL(list) {
 
   // 試算表と同じ数字になるか確かめる（全体のときだけ）
   let chk = "";
-  if (st.scope === "all") {
+  if (st.noSal) chk = `<span class="note">給与面を除いた数字です（試算表との一致確認は、チェックを外すと出ます）</span>`;
+  else if (st.scope === "all") {
     const { pl } = computeTrial(list, state.accountsById, X, X);
     const tbNet = pl[X] || 0;
     const ytd = Object.keys(pl).reduce((s, k) => (+k >= y0 && +k <= X ? s + pl[k] : s), 0);
@@ -283,12 +288,14 @@ function drawPL(list) {
   }
   const scopeSeg = `<div class="seg" id="st-scope">${scopes.map(([k, n]) => `<button type="button" data-scope="${k}" class="${st.scope === k ? "on" : ""}">${n}</button>`).join("")}</div>`;
 
-  $("view").innerHTML = bar("pl", st, X, Yk, scopeSeg + chk) + `
+  $("view").innerHTML = bar("pl", st, X, Yk, scopeSeg + noSalBox(st.noSal) + chk) + `
     <section class="panel nopad"><div class="tablewrap"><table class="tbl tb st plt">
       <thead><tr><th>項目</th><th class="r">${esc(labelOf(X))}</th><th class="r">${esc(labelOf(Y))}</th><th class="r">増減</th><th class="r">${2000 + Math.floor(X / 12)}年の累計（1月〜${(X % 12) + 1}月）</th></tr></thead>
       <tbody>${body}</tbody></table></div></section>
     <div class="note" style="margin-top:8px">事業の経費＝仕訳の「事業」印が付いた経費。生活費＝それ以外の経費。金額をクリックすると元帳に移ります。</div>`;
 
+  const nb = document.querySelector("#view input[data-nosal]");
+  if (nb) nb.addEventListener("change", () => { setNoSal(nb.checked); drawPL(list); });
   $("st-scope").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-scope]");
     if (!b) return;
