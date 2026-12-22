@@ -1,7 +1,7 @@
 // 証憑番号：事業の経費の伝票に、月ごとに1から、記載順（seq）で番号を付ける。番号だけを持つ（画像は持たない）。
 // 付けた番号は変えない（欠番はそのまま）。削除した伝票・事業でなくなった伝票の番号は「欠番」として証憑一覧に出す。
-import { state, col, db, isClosed } from "./state.js?v=0.2I49";
-import { $, esc, yen, hk, showError } from "./util.js?v=0.2I49";
+import { state, col, db, isClosed } from "./state.js?v=0.2I51";
+import { $, esc, yen, hk, showError } from "./util.js?v=0.2I51";
 import { doc, getDocs, query, where, writeBatch, updateDoc, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const NOT_RECEIPT = ["alloc", "monthend", "adjust", "valuation", "depr"]; // 領収書のない（決算の）仕訳
@@ -94,5 +94,21 @@ export async function renderShoView(host, onChange) {
     if (closed) { msg.textContent = "この月度は締めてあります。月末の画面で締めを外してから行ってください。"; return; }
     if (!window.confirm(`${month}月度の証憑番号を、1から振り直します。\n\n・領収書の裏にすでに書いた番号とずれます\n・「原本を保管した」のチェックも外れます\n・削除した伝票の欠番もなくなります\n\nよろしいですか？`)) return;
     run(async () => { const n = await renumberMonth(month); LASTMSG = `${n}件を振り直しました。`; });
+  });
+}
+
+// ---------- 記帳画面の上の「未付番」のお知らせ（案B：勝手に書き込まず、1回のクリックで付ける） ----------
+export const SHO_START = "26.12"; // この月度から後だけ知らせる（取り込んだ過去の月度では知らせない）
+const mkey = (m) => { const [y, mm] = String(m).split("."); return (+y) * 100 + (+mm); };
+export function unnumbered(list) { return (list || []).filter((v) => isBizExpense(v) && !v.shoNo); }
+export function renderShoBanner(host, list, month, onChange) {
+  if (!host) return;
+  const n = mkey(month) >= mkey(SHO_START) ? unnumbered(list).length : 0;
+  if (!n) { host.hidden = true; host.innerHTML = ""; return; }
+  host.hidden = false;
+  host.innerHTML = `<div class="askbox"><p><strong>証憑番号が付いていない事業の経費が${n}件あります。</strong>記帳の順（伝番の順）に、続きの番号を付けます。<button type="button" class="primary small" id="sb-go">番号を付ける（${n}件）</button> <span class="note" id="sb-msg"></span></p></div>`;
+  host.querySelector("#sb-go").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    try { await assignMissing(month); await onChange(); } catch (err) { e.target.disabled = false; host.querySelector("#sb-msg").textContent = err.message || ("失敗しました：" + (err.code || "")); }
   });
 }

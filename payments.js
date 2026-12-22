@@ -1,14 +1,15 @@
 // 支払い関係タブ：借入金（返済表・シミュレーション）／未払費用／買掛金
 // 借入は meta/loans = { items:[{id,name,accId,monthly,count,principal,startMonth,deduct,overrides,note}] }。利息は扱わない
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I49";
-import { $, esc, yen, ymd, hk, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I49";
+import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I51";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I51";
+import { $, esc, yen, ymd, hk, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I51";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { mIdx, mKey } from "./monthorder.js?v=0.2I49";
-import { loanPrincipal, loanSchedule, balanceAfter, endMonth, activeLoans, loanRows, simulate, accruedRows, liabilityBalance } from "./loancore.js?v=0.2I49";
-import { reloadBnpl } from "./bnpl.js?v=0.2I49";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I49";
-import { loanItems, accruedItems, dueState, buildPayLines, addDays } from "./paycore.js?v=0.2I49";
-import { isClosed } from "./state.js?v=0.2I49";
+import { mIdx, mKey } from "./monthorder.js?v=0.2I51";
+import { loanPrincipal, loanSchedule, balanceAfter, endMonth, activeLoans, loanRows, simulate, accruedRows, liabilityBalance } from "./loancore.js?v=0.2I51";
+import { reloadBnpl } from "./bnpl.js?v=0.2I51";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I51";
+import { loanItems, accruedItems, dueState, buildPayLines, addDays } from "./paycore.js?v=0.2I51";
+import { isClosed } from "./state.js?v=0.2I51";
 import { updateDoc, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { writeBatch } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
@@ -336,6 +337,7 @@ export async function bulkPay(kind, onDone, pre) {
         const id = "v_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
         const data = { month, seq, date: form.date, entryDate: ymd(new Date()), late: false, fieldId: "", partyId: "", mark: "", lines };
         if (payLinks.length) data.payLinks = payLinks;
+        if (isBizExpense(data)) data.shoNo = await newShoNo(month);
         const b = writeBatch(db); b.set(doc(col("vouchers"), id), { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }); await b.commit();
         // 払う口座を覚える（種類ごと＋最後に使った口座）
         const np = { ...prefs, last: form.acc }; sel.forEach((x) => { np[x.kind] = form.acc; });

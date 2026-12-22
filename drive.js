@@ -22,12 +22,12 @@ function loadGsi() {
 }
 
 // 「許可」の小さな画面を出して、アクセストークンを受け取る（ボタンを押した直後に呼ぶ）
-export async function requestToken() {
+export async function requestToken(scope = SCOPE) {
   await loadGsi();
   return new Promise((resolve, reject) => {
     const client = window.google.accounts.oauth2.initTokenClient({
       client_id: CLIENT_ID,
-      scope: SCOPE,
+      scope,
       callback: (r) => (r && r.access_token ? resolve(r.access_token) : reject(new Error((r && (r.error_description || r.error)) || "許可が得られませんでした"))),
       error_callback: (e) => reject(new Error(e && e.type === "popup_closed" ? "許可の画面が閉じられました" : (e && (e.message || e.type)) || "許可が得られませんでした"))
     });

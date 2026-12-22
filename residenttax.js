@@ -1,8 +1,8 @@
 // 給与外税金支払（自分で納付）：住民税・固定資産税など。税の種類ごとに、年度・期・もとの納期限（月末）を持つ。納めたら記帳する
-import { state, col, db, fetchMonthVouchers, loadVouchers, loadParties, loadAllVouchers, isClosed } from "./state.js?v=0.2I49";
-import { $, esc, yen, ymd, monthOf, showError, openModal, closeModal } from "./util.js?v=0.2I49";
-import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I49";
-import { offReason, shiftBusiness } from "./holidays.js?v=0.2I49";
+import { state, col, db, fetchMonthVouchers, loadVouchers, loadParties, loadAllVouchers, isClosed } from "./state.js?v=0.2I51";
+import { $, esc, yen, ymd, monthOf, showError, openModal, closeModal } from "./util.js?v=0.2I51";
+import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I51";
+import { offReason, shiftBusiness } from "./holidays.js?v=0.2I51";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const pad = (n) => String(n).padStart(2, "0");

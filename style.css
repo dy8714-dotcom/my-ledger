@@ -635,3 +635,24 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 
 .samereasons { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 16px; margin: 8px 0; }
 .samereasons label { font-size: 13px; cursor: pointer; }
+.clgo{margin-bottom:4px;white-space:nowrap}
+.clink{font-size:12px;color:#185fa5}
+.cltbl .primary.small{padding:3px 10px;font-size:12px}
+.dh.dh1 > span { flex: none; }
+.dh.dh1 > .cev { flex: 0 1 auto; min-width: 3em; max-width: 15em; overflow: hidden; text-overflow: ellipsis; background: #fde9c8; color: #6a4309; border-radius: 9px; padding: 0 8px; font-size: 12px; }
+.dh.dh1 > .cev.work { background: #c4e7d6; color: #0f4a38; }
+
+/* 小さな月のカレンダー（記帳画面の横） */
+#sidebud .mcal { margin-bottom: 10px; padding-bottom: 8px; border-bottom: 1px solid #d9dee8; }
+#sidebud .mch { display: flex; align-items: center; justify-content: space-between; gap: 4px; margin-bottom: 4px; }
+#sidebud .mch button { padding: 1px 7px; font-size: 11px; }
+#sidebud .cal { width: 100%; border-collapse: collapse; text-align: center; font-size: 11px; table-layout: fixed; }
+#sidebud .cal th { font-weight: 400; color: #66728a; padding: 2px 0; }
+#sidebud .cal td { position: relative; height: 26px; padding: 0; cursor: pointer; }
+#sidebud .cal td.o { cursor: default; }
+#sidebud .cal td .n { display: inline-block; width: 20px; line-height: 20px; border-radius: 50%; }
+#sidebud .cal td:not(.o):hover .n { background: #e6f1fb; }
+#sidebud .cal td.t .n { background: #2b3a55; color: #fff; }
+#sidebud .cal .dt { position: absolute; left: 50%; bottom: 1px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: #2f9e78; }
+#sidebud .cal .dt.b { background: #d98a1c; }
+#sidebud .cal .sun { color: #c0392b; } #sidebud .cal .sat { color: #185fa5; }
