@@ -1,8 +1,9 @@
 // 給与外税金支払（自分で納付）：住民税・固定資産税など。税の種類ごとに、年度・期・もとの納期限（月末）を持つ。納めたら記帳する
-import { state, col, db, fetchMonthVouchers, loadVouchers, loadParties, loadAllVouchers, isClosed } from "./state.js?v=0.2I51";
-import { $, esc, yen, ymd, monthOf, showError, openModal, closeModal } from "./util.js?v=0.2I51";
-import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I51";
-import { offReason, shiftBusiness } from "./holidays.js?v=0.2I51";
+import { state, col, db, fetchMonthVouchers, loadVouchers, loadParties, loadAllVouchers, isClosed } from "./state.js?v=0.2I52";
+import { $, esc, yen, ymd, monthOf, showError, openModal, closeModal } from "./util.js?v=0.2I52";
+import { taxSheetHtml, printPages } from "./salprint.js?v=0.2I52";
+import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I52";
+import { offReason, shiftBusiness } from "./holidays.js?v=0.2I52";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -147,29 +148,29 @@ function draw(host) {
     const p = R.periods[d.n - 1], done = !!p.voucherId;
     const dt = daysTo(today, d.due);
     const st = done ? `<span class="chip biz">記帳済み</span>` : !(p.amount > 0) ? `<span class="muted">金額なし</span>` : dt < 0 ? `<span class="chip late">期限を${-dt}日過ぎています</span>` : dt <= 14 ? `<span class="chip soon">あと${dt}日</span>` : `<span class="muted">あと${dt}日</span>`;
-    return `<tr><td>${done || !(p.amount > 0) ? "" : `<input type="checkbox" data-pick="${d.n}">`}</td><td>第${d.n}期</td><td>${esc(md(d.base))}</td><td>${esc(d.due)}<div class="note">${esc(d.note)}</div></td>
-      <td class="amt"><input type="text" inputmode="numeric" data-amt="${d.n}" value="${p.amount || ""}" ${done ? "disabled" : ""} style="width:100px;text-align:right"></td>
-      <td class="amt"><input type="text" inputmode="numeric" data-off="${d.n}" value="${p.offset || ""}" placeholder="0" ${done ? "disabled" : ""} style="width:90px;text-align:right"></td>
+    return `<tr><td>${done || !(p.amount > 0) ? "" : `<input type="checkbox" data-pick="${d.n}">`}</td><td>第${d.n}期</td><td class="due">${esc(d.due)}<div class="note">${esc(d.note)}</div></td>
+      <td class="amt"><input type="text" inputmode="numeric" data-amt="${d.n}" value="${p.amount || ""}" ${done ? "disabled" : ""} style="width:76px;text-align:right"></td>
+      <td class="amt"><input type="text" inputmode="numeric" data-off="${d.n}" value="${p.offset || ""}" placeholder="0" ${done ? "disabled" : ""} style="width:68px;text-align:right"></td>
       <td class="amt" data-cash="${d.n}">${p.amount > 0 ? "¥" + yen(Math.max(0, p.amount - Math.min(p.amount, p.offset || 0))) : ""}</td>
-      <td><input type="month" data-sal="${d.n}" value="${esc(p.salYm || d.salYm)}" ${done ? "disabled" : ""} style="width:130px"></td>
-      <td><input type="date" data-date="${d.n}" value="${esc(done ? p.paidDate : p.paidDate || today)}" ${done ? "disabled" : ""} style="width:140px"></td>
-      <td><select data-acc="${d.n}" ${done ? "disabled" : ""}>${bankOptions(p.accId || defBank)}</select></td><td>${st}</td>
-      <td>${done ? `<button type="button" data-undo="${d.n}">取り消す</button>` : p.amount > 0 ? `<button type="button" data-pay="${d.n}">記帳する</button>` : ""}</td></tr>`;
+      <td><input type="month" data-sal="${d.n}" value="${esc(p.salYm || d.salYm)}" ${done ? "disabled" : ""} style="width:116px"></td>
+      <td><input type="date" data-date="${d.n}" value="${esc(done ? p.paidDate : p.paidDate || today)}" ${done ? "disabled" : ""} style="width:128px"></td>
+      <td><select data-acc="${d.n}" ${done ? "disabled" : ""} style="max-width:116px">${bankOptions(p.accId || defBank)}</select></td><td class="stc">${st}<div>${done ? `<button type="button" data-undo="${d.n}">取り消す</button>` : p.amount > 0 ? `<button type="button" data-pay="${d.n}">記帳する</button>` : ""}</div></td></tr>`;
   }).join("");
   const kchips = kinds().map((k) => `<button type="button" data-kind="${esc(k.id)}" style="cursor:pointer;padding:4px 14px;border-radius:16px;${k.id === KID ? "background:#2b3a55;color:#fff;border:1px solid #2b3a55" : "background:#fff;color:#2b3a55;border:1px solid #2b3a55"}">${esc(k.name)}</button>`).join(" ");
-  host.innerHTML = `<div class="toolbar"><b>税の種類：</b>${kchips} <button type="button" id="rt-newkind">＋追加</button> <button type="button" id="rt-kcfg">この税の設定</button></div>
+  host.innerHTML = `<div class="toolbar"><b>税の種類：</b>${kchips} <button type="button" id="rt-newkind">＋追加</button> <button type="button" id="rt-kcfg">この税の設定</button> <button type="button" class="sub" id="rt-print" title="すべての税の種類を上下に並べて、A4横1枚で印刷します（PDFにも保存できます）">まとめて印刷（A4横）</button></div>
   <div class="toolbar"><span class="note">事業の割合：${K.bizPct || 0}％（${K.bizPct ? "その割合の分を 77 租税公課＝事業の経費にします" : "すべて 94 税金＝生活にします"}）</span></div>
   <div class="toolbar"><label>年度 <select id="rt-y">${[Y - 1, Y, Y + 1].map((y) => `<option value="${y}"${y === Y ? " selected" : ""}>${esc(fyLabel(K, y))}</option>`).join("")}</select></label>
     <label>年税額 <input type="text" inputmode="numeric" id="rt-total" value="${R.total || ""}" style="width:110px;text-align:right"></label><button type="button" id="rt-split">${K.periods.length}期に分ける</button>
     <span class="note">通知書の金額を、各期に直接入れてもかまいません</span></div>
   <div class="toolbar"><label>還付金で充当できる総額 <input type="text" inputmode="numeric" id="rt-refund" value="${R.refund || ""}" placeholder="0" style="width:110px;text-align:right"></label>
     <span class="note">充当済み ¥${yen(offDone)}／入力中を含む ¥${yen(offAll)}／<b${refund && offAll > refund ? ' style="color:#b00020"' : ""}>残り ¥${yen(refund - offAll)}</b>${refund && offAll > refund ? "（充当が総額を超えています）" : ""}</span></div>
-  <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th></th><th>期</th><th>もとの納期限</th><th>実際の納期限</th><th class="amt">納付額（総額）</th><th class="amt">うち充当</th><th class="amt">口座から払う額</th><th>給与の月</th><th>納付日</th><th>払った口座</th><th>状態</th><th></th></tr></thead><tbody>${rows}</tbody></table></div>
+  <div class="tablewrap rtwrap"><table class="tbl rtt" style="min-width:0"><thead><tr><th></th><th>期</th><th>納期限（実際）</th><th class="amt">納付額（総額）</th><th class="amt">うち充当</th><th class="amt">口座から</th><th>給与の月</th><th>納付日</th><th>払った口座</th><th>状態</th></tr></thead><tbody>${rows}</tbody></table></div>
   <div class="toolbar" style="justify-content:space-between"><span>納付済み ¥${yen(paid)}（うち充当 ¥${yen(offDone)}）　／　残り ¥${yen(left)}</span><button type="button" id="rt-bulk">チェックした期をまとめて記帳</button></div>
-  <p class="note">「もとの納期限」は月末で固定です。土日祝・年末年始にあたるときは、「実際の納期限」を次の平日（後ろ）にしてあります（市の通知書と違うときは、納付日の欄は自由に入れられます）。「給与の月」は、給与シミュレーションのその月の「渡す元から払うもの」に、この期が並ぶ月です（初期値はもとの納期限の月）。まとめて払うときは、期にチェックを付けて「まとめて記帳」を押します（納付日と口座は、いちばん上にチェックした期のものです）。事業の割合が0％でない税は、その割合の分を「77 租税公課」（事業の経費）、残りを「94 税金」（生活）にして記帳します。</p>
+  <p class="note">「もとの納期限」は月末で固定です。土日祝・年末年始にあたるときは、「納期限（実際）」を次の平日（後ろ）にしてあります（もとの日は、日付の下に小さく出ます）（市の通知書と違うときは、納付日の欄は自由に入れられます）。「給与の月」は、給与シミュレーションのその月の「渡す元から払うもの」に、この期が並ぶ月です（初期値はもとの納期限の月）。まとめて払うときは、期にチェックを付けて「まとめて記帳」を押します（納付日と口座は、いちばん上にチェックした期のものです）。事業の割合が0％でない税は、その割合の分を「77 租税公課」（事業の経費）、残りを「94 税金」（生活）にして記帳します。</p>
   <p class="note" id="rt-msg">${esc(MSG)}</p>`;
   host.querySelectorAll("[data-kind]").forEach((b) => b.addEventListener("click", () => { KID = b.dataset.kind; Y = fiscalYearOf(ymd(new Date()), kindOf(KID).fyStart); MSG = ""; draw(host); }));
   $("rt-kcfg").addEventListener("click", () => kindForm(host, KID));
+  $("rt-print").addEventListener("click", printAllTax);
   $("rt-newkind").addEventListener("click", () => kindForm(host, ""));
   $("rt-y").addEventListener("change", (e) => { Y = parseInt(e.target.value, 10); MSG = ""; draw(host); });
   const total = $("rt-total");
@@ -236,6 +237,26 @@ function kindForm(host, id) {
   };
   drawF();
 }
+
+// 印刷（控え）：いま見ている年度の、すべての税の種類を上下に並べて、A4横1枚に
+export function taxPrintData(Yr = Y) {
+  const today = ymd(new Date()), nmAcc = (id) => { const a = state.accountsById[id]; return a ? a.no + " " + a.name : ""; };
+  const ks = kinds().map((K) => {
+    const R = recOf(K.id, Yr, false) || blank(K), ps = periodsOfKind(K, Yr);
+    const paid = R.periods.filter((p) => p.voucherId).reduce((x, p) => x + (Number(p.amount) || 0), 0);
+    const left = R.periods.filter((p) => !p.voucherId).reduce((x, p) => x + (Number(p.amount) || 0), 0);
+    const offAll = R.periods.reduce((x, p) => x + Math.min(Number(p.amount) || 0, Number(p.offset) || 0), 0);
+    const offDone = R.periods.filter((p) => p.voucherId).reduce((x, p) => x + Math.min(Number(p.amount) || 0, Number(p.offset) || 0), 0);
+    const refund = Number(R.refund) || 0, tot = R.periods.reduce((x, p) => x + (Number(p.amount) || 0), 0);
+    const head = `${fyLabel(K, Yr)}　事業の割合 ${K.bizPct || 0}%　年税額 ¥${yen(R.total || tot)}${refund ? `　還付金で充当できる総額 ¥${yen(refund)}（残り ¥${yen(refund - offAll)}）` : ""}　納付済み ¥${yen(paid)}${offDone ? `（うち充当 ¥${yen(offDone)}）` : ""}／残り ¥${yen(left)}`;
+    return { name: K.name, head, rows: ps.map((d) => { const p = R.periods[d.n - 1], amount = Number(p.amount) || 0, off = Math.max(0, Math.min(amount, Number(p.offset) || 0));
+      return { n: d.n, due: d.due, note: d.note ? d.note.replace(/^（|）$/g, "") : "", amount, offset: off, cash: amount - off, sal: (p.salYm || d.salYm).replace(/^(\d{4})-(\d{2})$/, (m0, y, m) => `${y}年${+m}月`),
+        paid: p.voucherId ? (p.paidDate || "").replace(/-/g, "/") : "", acc: p.voucherId && p.accId ? nmAcc(p.accId) : "", status: p.voucherId ? "記帳済み" : amount > 0 ? "未納" : "" }; }) };
+  });
+  return { title: `給与外税金の納付　${Yr}年度`, left: "住民税・固定資産税など、自分で納める税の控え", kinds: ks, today,
+    note: "もとの納期限は月末で固定。土日祝・年末年始にあたるときは、「納期限（実際）」を次の平日にしています。「給与の月」は、給与シミュレーションの「渡す元から払うもの」に、その期が並ぶ月です。事業の割合が0%でない税は、その割合の分を「77 租税公課」（事業の経費）、残りを「94 税金」（生活）にして記帳します。「うち充当」は、還付金・過誤納金で払った分で、口座からは出ません。" };
+}
+function printAllTax() { printPages([taxSheetHtml(taxPrintData())], "landscape"); }
 
 // 取引先（税の名前そのもの：「住民税」「固定資産税」）。なければ作る
 async function ensureTaxParty(name) {

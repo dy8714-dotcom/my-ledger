@@ -1,15 +1,15 @@
 // 支払い関係タブ：借入金（返済表・シミュレーション）／未払費用／買掛金
 // 借入は meta/loans = { items:[{id,name,accId,monthly,count,principal,startMonth,deduct,overrides,note}] }。利息は扱わない
-import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I51";
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I51";
-import { $, esc, yen, ymd, hk, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I51";
+import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I52";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I52";
+import { $, esc, yen, ymd, hk, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I52";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { mIdx, mKey } from "./monthorder.js?v=0.2I51";
-import { loanPrincipal, loanSchedule, balanceAfter, endMonth, activeLoans, loanRows, simulate, accruedRows, liabilityBalance } from "./loancore.js?v=0.2I51";
-import { reloadBnpl } from "./bnpl.js?v=0.2I51";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I51";
-import { loanItems, accruedItems, dueState, buildPayLines, addDays } from "./paycore.js?v=0.2I51";
-import { isClosed } from "./state.js?v=0.2I51";
+import { mIdx, mKey } from "./monthorder.js?v=0.2I52";
+import { loanPrincipal, loanSchedule, balanceAfter, endMonth, activeLoans, loanRows, simulate, accruedRows, liabilityBalance } from "./loancore.js?v=0.2I52";
+import { reloadBnpl } from "./bnpl.js?v=0.2I52";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I52";
+import { loanItems, accruedItems, dueState, buildPayLines, addDays } from "./paycore.js?v=0.2I52";
+import { isClosed } from "./state.js?v=0.2I52";
 import { updateDoc, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { writeBatch } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 

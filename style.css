@@ -656,3 +656,51 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 #sidebud .cal .dt { position: absolute; left: 50%; bottom: 1px; width: 5px; height: 5px; margin-left: -2.5px; border-radius: 50%; background: #2f9e78; }
 #sidebud .cal .dt.b { background: #d98a1c; }
 #sidebud .cal .sun { color: #c0392b; } #sidebud .cal .sat { color: #185fa5; }
+
+/* 給与外税金の表：横スクロールをなくす（J42） */
+.rtwrap { overflow-x: visible; }
+.tbl.rtt { table-layout: auto; font-size: 12.5px; }
+.tbl.rtt th { padding: 7px 6px; font-size: 11.5px; white-space: normal; }
+.tbl.rtt td { padding: 5px 6px; white-space: normal; }
+.tbl.rtt td.amt, .tbl.rtt th.amt { text-align: right; white-space: nowrap; }
+.tbl.rtt td.due { min-width: 96px; max-width: 160px; }
+.tbl.rtt td.due .note { font-size: 11px; line-height: 1.3; }
+.tbl.rtt td.stc { min-width: 84px; }
+.tbl.rtt td.stc > div { margin-top: 3px; }
+.tbl.rtt input[type="month"], .tbl.rtt input[type="date"] { font-size: 12px; padding: 2px 3px; }
+.tbl.rtt input[type="text"] { font-size: 12.5px; padding: 3px 4px; }
+.tbl.rtt select { font-size: 12px; }
+
+/* ===== 給与・給与外税金の印刷用の紙（J43）：白黒でも読める配色 ===== */
+#psheets { display: none; }
+#psheets.measure { display: block; position: absolute; left: -99999px; top: 0; visibility: hidden; }
+.psheet { position: relative; overflow: hidden; background: #fff; color: #000; }
+.psin { position: absolute; left: 0; top: 0; transform-origin: 0 0; font-size: 11px; line-height: 1.45; display: flex; flex-direction: column; }
+.psin h5 { margin: 0 0 2px; font-size: 16px; font-weight: 600; }
+.psin .sub { font-size: 10px; color: #444; margin-bottom: 8px; display: flex; justify-content: space-between; }
+.psin .g2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.psin .bx { border: 1px solid #888; border-radius: 3px; padding: 5px 9px; margin-bottom: 8px; }
+.psin .bx b { font-size: 12px; }
+.psin .bx .hd { font-size: 10.5px; color: #333; }
+.psin .kv { display: flex; justify-content: space-between; border-bottom: 1px dotted #bbb; padding: 1.5px 0; }
+.psin .kv.t { border-top: 1px solid #000; border-bottom: none; font-weight: 600; margin-top: 2px; }
+.psin .strip { margin: 2px 0 12px; border: 1px solid #888; border-radius: 3px; padding: 5px 10px; display: flex; justify-content: space-between; background: #f1f1f1; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.psin .strip .m { font-weight: 600; }
+.psin .h6 { font-size: 12px; }
+.psin .pt { width: 100%; border-collapse: collapse; margin-top: 3px; }
+.psin .pt th { background: #e6e6e6; border: 1px solid #888; padding: 3px 5px; text-align: left; font-weight: 600; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.psin .pt td { border: 1px solid #bbb; padding: 3px 5px; background: #fff; vertical-align: top; }
+.psin .pt .r { text-align: right; white-space: nowrap; }
+.psin .pt tr.tot td, .psin .pt tr.bold td { font-weight: 600; background: #f1f1f1; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.psin .pt tr.sec td { font-weight: 600; background: #ececec; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.psin .pt .note, .psin .pt .sm { font-size: 9.5px; color: #444; }
+.psin .pt .chip { border: none; background: none; padding: 0; color: #000; font-size: inherit; }
+.psin .note8 { font-size: 10px; color: #333; margin-top: 6px; }
+.psin .psft { margin-top: auto; padding-top: 6px; font-size: 9.5px; color: #444; border-top: 1px solid #ccc; display: flex; justify-content: space-between; }
+@media print {
+  body.ps-printing { background: #fff; }
+  body.ps-printing > *:not(#psheets) { display: none !important; }
+  body.ps-printing #psheets { display: block; position: static; visibility: visible; }
+  body.ps-printing .psheet { break-after: page; page-break-after: always; }
+  body.ps-printing .psheet:last-child { break-after: auto; page-break-after: auto; }
+}

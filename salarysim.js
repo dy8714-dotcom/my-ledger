@@ -1,15 +1,16 @@
 // 給与シミュレーション（給与タブの中）：給与 → 通勤手当を除く → 渡す元の額 → 払うもの → 生活費支給 → 残り（ゼロが正解）
 // 保存先 meta/salarySim = { months:{ "2026-12":{vals,recover,exVals,irr:[{id,name,amount,date,mode,debitAccId,bankId,voucherId}]} }, extras:[{id,name,amount}], useLoans }
-import { state, col, loadAllVouchers, fetchMonthVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I51";
-import { $, esc, yen, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I51";
+import { salarySheetHtml, simSheetHtml, printPages } from "./salprint.js?v=0.2I52";
+import { state, col, loadAllVouchers, fetchMonthVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I52";
+import { $, esc, yen, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I52";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I51";
-import { loadLoans } from "./payments.js?v=0.2I51";
-import { payIn } from "./loancore.js?v=0.2I51";
-import { loanPaidMap } from "./paycore.js?v=0.2I51";
-import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I51";
-import { loadTaxPlan } from "./residenttax.js?v=0.2I51";
-import { isCash } from "./cashflow.js?v=0.2I51";
+import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I52";
+import { loadLoans } from "./payments.js?v=0.2I52";
+import { payIn } from "./loancore.js?v=0.2I52";
+import { loanPaidMap } from "./paycore.js?v=0.2I52";
+import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I52";
+import { loadTaxPlan } from "./residenttax.js?v=0.2I52";
+import { isCash } from "./cashflow.js?v=0.2I52";
 
 let YM = "";
 const rid = () => "ex_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
@@ -101,7 +102,9 @@ export async function renderSalarySim(host) {
       <h3 style="margin:0"><span class="bar"></span>${pm}月${cfg.payDay}日支給（${wm}月分）</h3>
       <input type="month" id="sm-ym" value="${esc(YM)}">
       ${LOCK ? "" : `<button type="button" class="sub" id="sm-copy">前月の数字を写す</button>`}
-      <button type="button" class="sub" id="sm-cfg">「給与から引く額」の設定</button></div>
+      <button type="button" class="sub" id="sm-cfg">「給与から引く額」の設定</button>
+      <button type="button" class="sub" id="sm-print" title="この画面を、A4縦1枚で印刷します（PDFにも保存できます）">印刷（A4縦）</button>
+      <button type="button" class="sub" id="sm-print2" title="1枚目に給与、2枚目にこの画面を、続けて印刷します">給与といっしょに印刷（2枚）</button></div>
     ${act ? `<p class="ok">✓ ${esc(act.date)}に記帳済みです。給与の数字は確定していて、動かせません（記帳画面で給与の仕訳を削除すると、予定の数字に戻せます）</p>` : saved ? "" : `<p class="note">この月の数字はまだ保存していません。前月の数字を初期値にしています。</p>`}
     <div class="gcards">
       <div class="gcard"><h4>${LOCK ? "支給（記帳済み・確定）" : "支給（予定）"}</h4>${items.filter((i) => i.group === "pay").map(row).join("")}
@@ -153,7 +156,7 @@ export async function renderSalarySim(host) {
     $("sm-flowb").innerHTML = h;
     $("sm-flowb").querySelectorAll("input[data-x]").forEach((i) => i.addEventListener("input", () => { W.exVals[i.dataset.x] = i.value; auto(); }));
     $("sm-flowb").querySelectorAll("input[data-x]").forEach((i) => i.addEventListener("change", () => upd()));
-    $("sm-flowb").querySelectorAll("[data-gotax]").forEach((b) => b.addEventListener("click", () => import("./salary.js?v=0.2I51").then((m) => m.openTaxTab())));
+    $("sm-flowb").querySelectorAll("[data-gotax]").forEach((b) => b.addEventListener("click", () => import("./salary.js?v=0.2I52").then((m) => m.openTaxTab())));
     $("sm-flowb").querySelectorAll("[data-irrdel]").forEach((b) => b.addEventListener("click", () => irrDelete(b.dataset.irrdel)));
     const ia = $("sm-irradd"); if (ia) ia.addEventListener("click", irrForm);
     const lb = $("sm-life"); if (lb) lb.addEventListener("click", () => lifeForm(remAct === null ? r.family : Math.max(remAct, 0)));
@@ -252,6 +255,36 @@ export async function renderSalarySim(host) {
     const p = lastSaved(sim.months, YM);
     if (!p) { $("sm-msg").textContent = "保存した前月以前の数字がありません。"; return; }
     sim.months[YM] = { vals: p.vals, exVals: p.exVals, recover: W.recover, irr: W.irr }; renderSalarySim(host);
+  });
+  // 印刷（控え）：表の中身を、そのまま印刷用の紙に写す（ボタンや入力欄は外す）
+  const simSheet = () => {
+    const rows = [...$("sm-flowb").querySelectorAll("tr")].map((tr) => {
+      const clean = (td) => { const c = td.cloneNode(true); c.querySelectorAll("button").forEach((b) => b.remove()); c.querySelectorAll("input").forEach((i) => i.replaceWith(document.createTextNode(i.value))); return c; };
+      const tds = [...tr.children]; if (!tds.length) return null;
+      if (tds.length === 1) { const c = clean(tds[0]); return c.textContent.trim() ? { cls: "grp", a: c.innerHTML } : null; }
+      const [a, b, c, d] = tds.map(clean);
+      return { cls: tr.classList.contains("sub") ? "sub" : "", a: a.innerHTML, b: esc(b.textContent.trim()), c: esc(c.textContent.trim()), d: esc(d.textContent.trim()) };
+    }).filter(Boolean);
+    return simSheetHtml({ title: `給与シミュレーション　${pm}月${cfg.payDay}日支給（${wm}月分）`, left: act ? `${act.date} に記帳済み（給与は確定）` : "予定の数字（給与は未記帳）", rows,
+      note: "「予定」は入力欄と設定から、「実際」は記帳した仕訳から自動で出ます。手取りから通勤手当（仮払の回収＋雑収入）の全体を除いた額が、家族に渡す元の額です。「渡す元の残り」がゼロになれば正解です。" });
+  };
+  const salarySheetOfAct = () => {
+    const v = act.v, nmA = (l) => { const a = state.accountsById[l.accId]; return `${a ? a.no + " " + a.name : "？"}${l.memo ? `（${l.memo}）` : ""}`; };
+    const num = (it) => Math.round(Number(W.vals[it.key]) || 0);
+    const pay = items.filter((i) => i.group === "pay").map((i) => [i.label, num(i)]); pay.push(["仮払交通費を回収", N(W.recover)]);
+    const ded = items.filter((i) => i.group === "ded").map((i) => [i.label, num(i)]);
+    const payTot = items.filter((i) => i.group === "pay").reduce((x, i) => x + num(i), 0), dedTot = items.filter((i) => i.group === "ded").reduce((x, i) => x + num(i), 0);
+    const bankL = (v.lines || []).filter((l) => l.side === "debit" && state.accountsById[l.accId] && isCash(state.accountsById[l.accId]));
+    const ds = (v.lines || []).filter((l) => l.side === "debit"), cs = (v.lines || []).filter((l) => l.side === "credit");
+    const dT = ds.reduce((x, l) => x + l.amount, 0), cT = cs.reduce((x, l) => x + l.amount, 0);
+    return salarySheetHtml({ title: `${py}年${pm}月 給与`, left: `支給日 ${act.date.replace(/-/g, "/")}`, pay, payTot, ded, dedTot,
+      banks: bankL.map((l) => { const a = state.accountsById[l.accId]; return a.no + " " + a.name; }), net: bankL.reduce((x, l) => x + l.amount, 0),
+      journal: { debit: ds.map((l) => ({ label: nmA(l), amount: l.amount })), credit: cs.map((l) => ({ label: nmA(l), amount: l.amount })) }, dTot: dT, cTot: cT, balanced: dT === cT && dT > 0 });
+  };
+  $("sm-print").addEventListener("click", () => printPages([simSheet()], "portrait"));
+  $("sm-print2").addEventListener("click", () => {
+    if (!act) { $("sm-msg").textContent = "この月の給与がまだ記帳されていません。給与を記帳してから、「給与といっしょに印刷」を押してください。"; return; }
+    printPages([salarySheetOfAct(), simSheet()], "portrait");
   });
   $("sm-save").addEventListener("click", async () => {
     sim.months[YM] = snap();

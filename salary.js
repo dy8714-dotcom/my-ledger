@@ -1,10 +1,11 @@
 // 給与入力（手順I11b）：給与明細と同じ並びで入力し、複合仕訳を1枚作る（kind="salary"）
-import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I51";
-import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I51";
-import { renderTax } from "./residenttax.js?v=0.2I51";
-import { renderClean } from "./salaryclean.js?v=0.2I51";
-import { renderSalarySim } from "./salarysim.js?v=0.2I51";
-import { shiftBusiness } from "./holidays.js?v=0.2I51";
+import { salarySheetHtml, printPages } from "./salprint.js?v=0.2I52";
+import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I52";
+import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I52";
+import { renderTax } from "./residenttax.js?v=0.2I52";
+import { renderClean } from "./salaryclean.js?v=0.2I52";
+import { renderSalarySim } from "./salarysim.js?v=0.2I52";
+import { shiftBusiness } from "./holidays.js?v=0.2I52";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
@@ -169,6 +170,7 @@ function draw(host) {
       <label>支給日 <input type="date" id="sal-date" value="${esc(S.date)}"></label>
       <label><select id="sal-bonus"><option value="0"${S.bonus ? "" : " selected"}>給与</option><option value="1"${S.bonus ? " selected" : ""}>賞与</option></select></label>
       <button type="button" id="sal-last">前回の内容を入れる</button>
+      <button type="button" class="sub" id="sal-print" title="この画面の給与を、A4縦1枚で印刷します（PDFにも保存できます）">印刷（A4縦）</button>
     </div>
     <p class="note" id="sal-exist"></p>
     <div class="salgrid">
@@ -199,6 +201,7 @@ function draw(host) {
   $("sal-slip").addEventListener("input", (e) => { S.slip = e.target.value; recalc(); });
   $("sal-addx").addEventListener("click", () => { S.extra.push({ side: "debit", accId: "", amount: "", memo: "" }); drawExtra(); recalc(); });
   $("sal-save").addEventListener("click", save);
+  $("sal-print").addEventListener("click", printSalary);
   $("sal-last").addEventListener("click", () => {
     const l = CFG.last; if (!l) { $("sal-msg").textContent = "前回の内容はまだありません。"; return; }
     S.vals = { ...l.vals }; S.banks = (l.banks || []).map((b) => ({ ...b, auto: true })); drawBanks(); host.querySelectorAll("input[data-k]").forEach((i) => { i.value = S.vals[i.dataset.k] ?? ""; }); recalc();
@@ -232,6 +235,18 @@ function drawExtra() {
 }
 
 // 通勤手当は「先月分の仮払交通費」を回収する。先月末の残高を台帳から計算し、直接直したときはその額を使う
+// 印刷（控え）：いま画面に出している給与を、A4縦1枚に
+function printSalary() {
+  const r = current(), nm = (id) => { const a = state.accountsById[id]; return a ? accLabel(a) : "？"; };
+  const val = (it) => Math.round(Number(S.vals[it.key]) || 0);
+  const pay = CFG.items.filter((i) => i.group === "pay").map((i) => [i.label, val(i)]); pay.push(["仮払交通費を回収", recoverBase().use]);
+  const ded = CFG.items.filter((i) => i.group === "ded").map((i) => [i.label, val(i)]);
+  const cell = (l) => ({ label: `${nm(l.accId)}${l.memo ? `（${l.memo}）` : ""}`, amount: l.amount });
+  const ym = S.ym ? `${S.ym.slice(0, 4)}年${parseInt(S.ym.slice(5, 7), 10)}月` : "";
+  printPages([salarySheetHtml({ title: `${ym} ${S.bonus ? "賞与" : "給与"}`, left: `支給日 ${(S.date || "").replace(/-/g, "/")}`, pay, payTot: r.pay, ded, dedTot: r.ded,
+    banks: S.banks.map((b) => nm(b.accId)), net: r.net, journal: { debit: r.lines.filter((l) => l.side === "debit").map(cell), credit: r.lines.filter((l) => l.side === "credit").map(cell) },
+    dTot: r.debit, cTot: r.credit, balanced: r.balanced })], "portrait");
+}
 function recoverBase() {
   const auto = balance25(LIST, lastDayOfPrevMonth(S.date), EXIST && EXIST.id);
   const manual = S.recover !== "" && S.recover !== undefined && S.recover !== null;
