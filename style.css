@@ -704,3 +704,4 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
   body.ps-printing .psheet { break-after: page; page-break-after: always; }
   body.ps-printing .psheet:last-child { break-after: auto; page-break-after: auto; }
 }
+.psin .pt.fill td { vertical-align: middle; }

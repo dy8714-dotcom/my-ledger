@@ -1,6 +1,6 @@
 // 給与・給与シミュレーション・給与外税金の印刷（控え用）。画面とは別に、白黒でも読める「印刷用の紙」を作って印刷する。
 // 内容が多いときは、1枚に収まるよう自動で縮小する。PDFに保存するときも、印刷の画面から。
-import { esc, yen } from "./util.js?v=0.2I52";
+import { esc, yen } from "./util.js?v=0.2I53";
 
 const f = (n) => (Number(n) < 0 ? "-" : "") + yen(Math.abs(Number(n) || 0));
 const pdate = () => { const d = new Date(); return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`; };
@@ -20,7 +20,7 @@ export function salarySheetHtml(d) {
   <div class="bx"><b>控除</b>${kv(d.ded)}<div class="kv t"><span>控除額計</span><span>${f(d.dedTot)}</span></div></div></div>
   <div class="strip"><span>振込　${esc(d.banks.join("・"))}</span><span class="m">当月支給額　${f(d.net)}</span></div>
   <b class="h6">できる仕訳（1枚・種別：給与）</b>
-  <table class="pt"><thead><tr><th>借方</th><th class="r">金額</th><th>貸方</th><th class="r">金額</th></tr></thead><tbody>${rows}
+  <table class="pt fill"><thead><tr><th>借方</th><th class="r">金額</th><th>貸方</th><th class="r">金額</th></tr></thead><tbody>${rows}
   <tr class="tot"><td>借方合計</td><td class="r">${f(d.dTot)}</td><td>貸方合計</td><td class="r">${f(d.cTot)}</td></tr></tbody></table>
   <div class="note8">${d.balanced ? "借方と貸方は合っています。" : "借方と貸方が合っていません。"}${d.extra ? "　" + esc(d.extra) : ""}</div>`;
 }
@@ -29,7 +29,7 @@ export function salarySheetHtml(d) {
 export function simSheetHtml(d) {
   const body = d.rows.map((r) => r.cls === "grp" ? `<tr class="sec"><td colspan="4">${r.a}</td></tr>` : `<tr class="${r.cls === "sub" ? "bold" : ""}"><td>${r.a}</td><td class="r">${r.b}</td><td class="r">${r.c}</td><td>${r.d}</td></tr>`).join("");
   return `<h5>${esc(d.title)}</h5><div class="sub"><span>${esc(d.left || "")}</span><span>印刷日 ${pdate()}</span></div>
-  <table class="pt sim"><thead><tr><th>項目</th><th class="r">予定</th><th class="r">実際</th><th>状態</th></tr></thead><tbody>${body}</tbody></table>
+  <table class="pt sim fill"><thead><tr><th>項目</th><th class="r">予定</th><th class="r">実際</th><th>状態</th></tr></thead><tbody>${body}</tbody></table>
   <div class="note8">${esc(d.note || "")}</div>`;
 }
 
@@ -51,19 +51,23 @@ export function printPages(pages, orient = "portrait") {
   const host = document.createElement("div"); host.id = "psheets"; host.className = "measure";
   host.innerHTML = pages.map((h, i) => `<section class="psheet" style="width:${W}px;height:${H}px"><div class="psin" style="width:${W}px">${h}<div class="psft"><span>マイ帳簿</span><span>${i + 1} / ${pages.length} ページ</span></div></div></section>`).join("");
   document.body.appendChild(host);
+  // 縦の紙は、内容が短ければ拡大して、紙いっぱいに使う（上限あり）。内容が多ければ、縮小して1枚に収める
+  const maxZ = orient === "portrait" ? 1.4 : 1;
   host.querySelectorAll(".psin").forEach((el) => {
-    // 縮小するほど、横に広くなって行が短くなる。数回くり返して、高さが収まる倍率を探す
     let z = 1;
-    for (let k = 0; k < 6; k++) {
-      el.style.width = W / z + "px"; el.style.transform = "none";
-      const h = el.offsetHeight;
-      const nz = Math.min(1, H / h);
-      if (Math.abs(nz - z) < 0.004 && h * z <= H) break;
-      z = Math.max(0.4, nz < z ? nz : Math.min(1, (z + nz) / 2));
+    for (let k = 0; k < 10; k++) {
+      el.style.width = W / z + "px"; el.style.transform = "none"; el.style.minHeight = "0";
+      const h = el.offsetHeight, want = Math.max(0.4, Math.min(maxZ, H / h));
+      if (Math.abs(want - z) < 0.003) break;
+      z = (z + want) / 2;
     }
-    el.style.width = W / z + "px"; el.style.transform = z < 1 ? `scale(${z})` : "none";
-    while (z > 0.4 && el.offsetHeight * z > H) { z -= 0.01; el.style.width = W / z + "px"; el.style.transform = `scale(${z})`; }
-    el.style.minHeight = H / z + "px"; // 足あと（ページ番号）を紙の一番下に置く
+    el.style.width = W / z + "px";
+    while (z > 0.4 && el.offsetHeight * z > H) { z -= 0.01; el.style.width = W / z + "px"; }
+    el.style.transform = z === 1 ? "none" : `scale(${z})`;
+    // 余った高さは、表の行を少しずつ広げて、紙の下まで使う（足あとは紙の一番下）
+    const extra = H / z - el.offsetHeight - 4, tb = el.querySelector("table.fill");
+    if (tb && extra > 0) tb.style.height = tb.offsetHeight + extra + "px";
+    el.style.minHeight = H / z + "px";
   });
   const st = document.createElement("style"); st.id = "ps-page"; st.textContent = `@page { size: A4 ${orient}; margin: 10mm; }`;
   document.head.appendChild(st); document.body.classList.add("ps-printing"); host.classList.remove("measure");
