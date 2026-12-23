@@ -1,8 +1,8 @@
 // グラフ用の数字づくり（画面に触らない）
-import { bsAt, plCalc } from "./statements.js?v=0.2I53";
-import { computeCF, cashBalance } from "./cashflow.js?v=0.2I53";
-import { computeYear } from "./honchocore.js?v=0.2I53";
-import { bsOf, plOf } from "./honchocore.js?v=0.2I53";
+import { bsAt, plCalc } from "./statements.js?v=0.2I54";
+import { computeCF, cashBalance } from "./cashflow.js?v=0.2I54";
+import { computeYear } from "./honchocore.js?v=0.2I54";
+import { bsOf, plOf } from "./honchocore.js?v=0.2I54";
 
 export const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 export const keyOf = (i) => String(Math.floor(i / 12)).padStart(2, "0") + "." + ((i % 12) + 1);

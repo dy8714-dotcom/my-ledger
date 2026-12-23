@@ -1,9 +1,9 @@
 // Googleカレンダーの予定を、日の帯に出す。ボタンを押したときだけGoogleから取り込み、帳簿のデータ（Firestore）に保存する。
 // 普段はGoogleに問い合わせない。保存した予定を読むだけ（月ごとに1つ）。
-import { col } from "./state.js?v=0.2I53";
+import { col } from "./state.js?v=0.2I54";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { requestToken } from "./drive.js?v=0.2I53";
-import { esc } from "./util.js?v=0.2I53";
+import { requestToken } from "./drive.js?v=0.2I54";
+import { esc } from "./util.js?v=0.2I54";
 
 export const CAL_SCOPE = "https://www.googleapis.com/auth/calendar.readonly";
 const FLAG = "ledger.calImported";

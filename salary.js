@@ -1,11 +1,11 @@
 // 給与入力（手順I11b）：給与明細と同じ並びで入力し、複合仕訳を1枚作る（kind="salary"）
-import { salarySheetHtml, printPages } from "./salprint.js?v=0.2I53";
-import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I53";
-import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I53";
-import { renderTax } from "./residenttax.js?v=0.2I53";
-import { renderClean } from "./salaryclean.js?v=0.2I53";
-import { renderSalarySim } from "./salarysim.js?v=0.2I53";
-import { shiftBusiness } from "./holidays.js?v=0.2I53";
+import { salarySheetHtml, printPages } from "./salprint.js?v=0.2I54";
+import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I54";
+import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I54";
+import { renderTax } from "./residenttax.js?v=0.2I54";
+import { renderClean } from "./salaryclean.js?v=0.2I54";
+import { renderSalarySim } from "./salarysim.js?v=0.2I54";
+import { shiftBusiness } from "./holidays.js?v=0.2I54";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
@@ -105,7 +105,7 @@ const parseN = (s) => { const t = String(s).replace(/[,，\s¥円]/g, "").replac
 const accOptions = (sel) => state.accounts.map((a) => `<option value="${a.id}"${a.id === sel ? " selected" : ""}>${esc(accLabel(a))}</option>`).join("");
 
 let SALTAB = "input";
-let CFG = null, S = null, LIST = [], EXIST = null, PRESET = "", PRESETVALS = null;
+let CFG = null, S = null, LIST = [], EXIST = null, PRESET = "", PRESETVALS = null, PRESETVALS_USED = false;
 // 月末の画面などから、対象月を決めて給与タブを開く（month は "26.11" の形）
 // 給与シミュレーションの数字を、給与の入力欄に写して開く（ym は "2026-12" の形）
 export function openTaxTab() { SALTAB = "tax"; renderSalary(); }
@@ -147,9 +147,11 @@ export async function renderSalary() {
     S = { ym: t.slice(0, 7), bonus: false, date: "", vals: {}, banks: CFG.banks.map((a) => ({ accId: a, amount: "", auto: true })), extra: [], slip: "", recover: "" };
   }
   if (PRESET) { S.ym = PRESET; S.date = ""; PRESET = ""; }
-  if (PRESETVALS) { S.vals = { ...PRESETVALS }; PRESETVALS = null; }
+  if (PRESETVALS) { S.vals = { ...PRESETVALS }; PRESETVALS = null; PRESETVALS_USED = true; }
   if (!S.date) S.date = defaultPayDate(S.ym, CFG.payDay);
   await checkExisting();
+  if (!PRESETVALS_USED) applyExist();
+  PRESETVALS_USED = false;
   draw(host);
 }
 
@@ -159,6 +161,26 @@ async function checkExisting() {
   const snap = await getDoc(doc(col("vouchers"), id));
   if (snap.exists() && !(snap.data() || {}).deleted) EXIST = { id, ...snap.data() };
 }
+
+// 記帳済みの月を開いたら、記帳した内容をそのまま入力欄に出す
+function applyExist() {
+  if (!EXIST) return false;
+  const f = EXIST.form;
+  if (f && f.vals) {
+    S.vals = { ...f.vals }; S.extra = (f.extra || []).map((e) => ({ ...e })); S.recover = f.recover === undefined || f.recover === null ? "" : f.recover; S.slip = f.slip || "";
+    S.banks = (f.banks || []).map((b) => ({ accId: b.accId, amount: b.amount, auto: false }));
+    if (!S.banks.length) S.banks = CFG.banks.map((a) => ({ accId: a, amount: "", auto: true }));
+    return true;
+  }
+  // 古い記帳（入力内容を保存する前のもの）は、給与シミュレーションに残した数字から戻す
+  const sim = !S.bonus && state.salarySim && state.salarySim.months && state.salarySim.months[S.ym];
+  if (!sim || !sim.actual || sim.date !== S.date || !sim.vals) return false;
+  S.vals = { ...sim.vals }; S.extra = []; S.recover = sim.recover === undefined || sim.recover === null ? "" : sim.recover; S.slip = "";
+  const bl = (EXIST.lines || []).filter((l) => l.side === "debit" && CFG.banks.includes(l.accId));
+  S.banks = bl.length ? bl.map((l) => ({ accId: l.accId, amount: l.amount, auto: bl.length === 1 })) : CFG.banks.map((a) => ({ accId: a, amount: "", auto: true }));
+  return true;
+}
+async function syncExist(host) { await checkExisting(); if (applyExist()) draw(host); else recalc(); }
 
 function draw(host) {
   const grp = (g) => CFG.items.filter((it) => it.group === g).map((it) => `<label>${esc(it.label)}</label><input type="text" inputmode="numeric" data-k="${esc(it.key)}" value="${S.vals[it.key] ?? ""}">`).join("");
@@ -188,14 +210,14 @@ function draw(host) {
     <p class="note" id="sal-bal"></p>
     <h4 style="margin:14px 0 6px">この月だけ行を追加（イレギュラーな収入・費用など）</h4>
     <div id="sal-extra"></div>
-    <div class="actions" style="justify-content:flex-start"><button type="button" id="sal-addx">行を追加</button><button type="button" class="primary" id="sal-save">記帳する</button></div>
+    <div class="actions" style="justify-content:flex-start"><button type="button" id="sal-addx">行を追加</button><button type="button" class="primary" id="sal-save">記帳する</button><span id="sal-saved" class="note" style="align-self:center;margin-left:8px"></span></div>
     <p class="note" id="sal-msg"></p>
     <details style="margin-top:16px"><summary>入力欄の設定（項目の追加・削除、勤務先、振込先）</summary><div id="sal-cfg"></div></details>
   </section>`;
   wireTabs(host); drawBanks(); drawExtra(); drawCfg(); recalc();
-  $("sal-ym").addEventListener("change", async (e) => { S.ym = e.target.value || S.ym; S.recover = ""; S.date = defaultPayDate(S.ym, CFG.payDay); $("sal-date").value = S.date; await checkExisting(); recalc(); });
-  $("sal-date").addEventListener("change", async (e) => { S.date = e.target.value; S.recover = ""; await checkExisting(); recalc(); });
-  $("sal-bonus").addEventListener("change", async (e) => { S.bonus = e.target.value === "1"; await checkExisting(); recalc(); });
+  $("sal-ym").addEventListener("change", async (e) => { S.ym = e.target.value || S.ym; S.recover = ""; S.date = defaultPayDate(S.ym, CFG.payDay); $("sal-date").value = S.date; await syncExist(host); });
+  $("sal-date").addEventListener("change", async (e) => { S.date = e.target.value; S.recover = ""; await syncExist(host); });
+  $("sal-bonus").addEventListener("change", async (e) => { S.bonus = e.target.value === "1"; await syncExist(host); });
   $("sal").querySelectorAll("input[data-k]").forEach((i) => i.addEventListener("input", () => { S.vals[i.dataset.k] = parseN(i.value) || ""; recalc(); }));
   $("sal-rec").addEventListener("input", (e) => { S.recover = e.target.value.trim() === "" ? "" : parseN(e.target.value); recalc(); });
   $("sal-slip").addEventListener("input", (e) => { S.slip = e.target.value; recalc(); });
@@ -274,6 +296,7 @@ function recalc() {
   const refunds = cfg_items_neg(r);
   $("sal-refund").textContent = refunds ? "所得税がマイナスです。年末調整の還付として、貸方の「税金」に入ります（メモに「所得税の還付（年末調整）」と付きます）。" : "";
   $("sal-chk").textContent = S.slip === "" ? "" : slip === r.net ? "✓ 明細と合っています" : `明細と ¥${yen(Math.abs(slip - r.net))} 違います`;
+  $("sal-saved").textContent = EXIST ? `✓ 記帳済み（${EXIST.date.slice(5).replace("-", "/").replace(/^0/, "")}）` : "";
   $("sal-exist").textContent = EXIST ? `この月の${S.bonus ? "賞与" : "給与"}はもう記帳してあります（${EXIST.date}）。「記帳する」で作り直します。` : "";
   const nm = (id) => { const a = state.accountsById[id]; return a ? accLabel(a) : "？"; };
   const ds = r.lines.filter((l) => l.side === "debit"), cs = r.lines.filter((l) => l.side === "credit");
@@ -308,7 +331,9 @@ async function save() {
     const v = {
       month, seq, date: S.date, entryDate: EXIST ? EXIST.entryDate || today : today, late: today > S.date,
       fieldId: CFG.fieldId || "", partyId: CFG.partyId || "", mark: "", kind: "salary", batchId: `salary-${month}`,
-      lines: r.lines, createdAt: EXIST ? EXIST.createdAt || serverTimestamp() : serverTimestamp(), updatedAt: serverTimestamp()
+      lines: r.lines,
+      form: { vals: { ...S.vals }, banks: S.banks.map((b) => ({ accId: b.accId, amount: b.amount === "" ? "" : Number(b.amount) || 0 })), extra: S.extra.map((e) => ({ side: e.side, accId: e.accId, amount: e.amount, memo: e.memo || "" })), recover: S.recover === undefined ? "" : S.recover, slip: S.slip === undefined ? "" : S.slip },
+      createdAt: EXIST ? EXIST.createdAt || serverTimestamp() : serverTimestamp(), updatedAt: serverTimestamp()
     };
     await setDoc(doc(col("vouchers"), id), v);
     CFG.last = { vals: { ...S.vals }, banks: S.banks.map((b) => ({ accId: b.accId, amount: b.amount })) };
