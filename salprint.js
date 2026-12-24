@@ -1,6 +1,6 @@
 // 給与・給与シミュレーション・給与外税金の印刷（控え用）。画面とは別に、白黒でも読める「印刷用の紙」を作って印刷する。
 // 内容が多いときは、1枚に収まるよう自動で縮小する。PDFに保存するときも、印刷の画面から。
-import { esc, yen } from "./util.js?v=0.2I54";
+import { esc, yen } from "./util.js?v=0.2I58";
 
 const f = (n) => (Number(n) < 0 ? "-" : "") + yen(Math.abs(Number(n) || 0));
 const pdate = () => { const d = new Date(); return `${d.getFullYear()}/${String(d.getMonth() + 1).padStart(2, "0")}/${String(d.getDate()).padStart(2, "0")}`; };

@@ -1,11 +1,12 @@
 // 給与入力（手順I11b）：給与明細と同じ並びで入力し、複合仕訳を1枚作る（kind="salary"）
-import { salarySheetHtml, printPages } from "./salprint.js?v=0.2I54";
-import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I54";
-import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I54";
-import { renderTax } from "./residenttax.js?v=0.2I54";
-import { renderClean } from "./salaryclean.js?v=0.2I54";
-import { renderSalarySim } from "./salarysim.js?v=0.2I54";
-import { shiftBusiness } from "./holidays.js?v=0.2I54";
+import { renderGensen } from "./gensen.js?v=0.2I58";
+import { salarySheetHtml, printPages } from "./salprint.js?v=0.2I58";
+import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I58";
+import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I58";
+import { renderTax } from "./residenttax.js?v=0.2I58";
+import { renderClean } from "./salaryclean.js?v=0.2I58";
+import { renderSalarySim } from "./salarysim.js?v=0.2I58";
+import { shiftBusiness } from "./holidays.js?v=0.2I58";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
@@ -108,6 +109,7 @@ let SALTAB = "input";
 let CFG = null, S = null, LIST = [], EXIST = null, PRESET = "", PRESETVALS = null, PRESETVALS_USED = false;
 // 月末の画面などから、対象月を決めて給与タブを開く（month は "26.11" の形）
 // 給与シミュレーションの数字を、給与の入力欄に写して開く（ym は "2026-12" の形）
+export function openGensen(year) { PRESET = `${year}-12`; SALTAB = "input"; if (S) { S.date = ""; S.bonus = false; } }
 export function openTaxTab() { SALTAB = "tax"; renderSalary(); }
 export function applySalarySim(ym, vals) { PRESET = ym; PRESETVALS = vals; SALTAB = "input"; renderSalary(); }
 export function presetSalary(month) { const [y, m] = month.split("."); PRESET = `20${y}-${String(m).padStart(2, "0")}`; }
@@ -162,25 +164,55 @@ async function checkExisting() {
   if (snap.exists() && !(snap.data() || {}).deleted) EXIST = { id, ...snap.data() };
 }
 
+// 仕訳の行から、入力欄の数字を組み立て直す（buildSalary の逆。当てはまらない行は「この月だけ行」に入れる）
+export function unbuildSalary(lines, cfg) {
+  const vals = {}, banks = [], extra = [];
+  let c25 = 0, commuteSeen = false;
+  const add = (k, n) => { vals[k] = (vals[k] || 0) + n; };
+  (lines || []).forEach((l) => {
+    const memo = l.memo || "";
+    if (memo === "振込" && l.side === "debit") { banks.push({ accId: l.accId, amount: l.amount, auto: false }); return; }
+    const cm = cfg.items.find((i) => i.commute && (memo === i.label || memo === i.label + "の差額"));
+    if (cm && l.side === "credit") { add(cm.key, l.amount); commuteSeen = true; if (memo === cm.label) c25 += l.amount; return; }
+    const it = cfg.items.find((i) => !i.commute && i.accId === l.accId && (memo === i.label || memo.startsWith(i.label + "の還付")));
+    if (it) {
+      if (memo !== it.label) add(it.key, -l.amount); // 還付は控除のマイナス
+      else add(it.key, l.side === it.side ? l.amount : -l.amount);
+      return;
+    }
+    extra.push({ side: l.side, accId: l.accId, amount: l.amount, memo });
+  });
+  return { vals, banks, extra, recover: commuteSeen ? c25 : "" };
+}
+const sameLines = (a, b) => { const k = (x) => x.map((l) => `${l.side}|${l.accId}|${l.amount}`).sort().join(","); return k(a || []) === k(b || []); };
+
 // 記帳済みの月を開いたら、記帳した内容をそのまま入力欄に出す
 function applyExist() {
   if (!EXIST) return false;
-  const f = EXIST.form;
+  let f = EXIST.form;
+  // 保存した入力内容が今の仕訳と合わない（記帳画面で直した等）、または無いときは、仕訳の行から戻す
   if (f && f.vals) {
-    S.vals = { ...f.vals }; S.extra = (f.extra || []).map((e) => ({ ...e })); S.recover = f.recover === undefined || f.recover === null ? "" : f.recover; S.slip = f.slip || "";
-    S.banks = (f.banks || []).map((b) => ({ accId: b.accId, amount: b.amount, auto: false }));
-    if (!S.banks.length) S.banks = CFG.banks.map((a) => ({ accId: a, amount: "", auto: true }));
-    return true;
-  }
-  // 古い記帳（入力内容を保存する前のもの）は、給与シミュレーションに残した数字から戻す
-  const sim = !S.bonus && state.salarySim && state.salarySim.months && state.salarySim.months[S.ym];
-  if (!sim || !sim.actual || sim.date !== S.date || !sim.vals) return false;
-  S.vals = { ...sim.vals }; S.extra = []; S.recover = sim.recover === undefined || sim.recover === null ? "" : sim.recover; S.slip = "";
-  const bl = (EXIST.lines || []).filter((l) => l.side === "debit" && CFG.banks.includes(l.accId));
-  S.banks = bl.length ? bl.map((l) => ({ accId: l.accId, amount: l.amount, auto: bl.length === 1 })) : CFG.banks.map((a) => ({ accId: a, amount: "", auto: true }));
+    const r = buildSalary({ ...f, bonus: S.bonus }, CFG, f.recover === "" || f.recover === undefined ? balance25(LIST, lastDayOfPrevMonth(S.date), EXIST.id) : Number(f.recover) || 0);
+    if (!sameLines(r.lines, EXIST.lines)) f = null;
+  } else f = null;
+  const g = f || unbuildSalary(EXIST.lines, CFG);
+  S.vals = { ...g.vals }; S.extra = (g.extra || []).map((e) => ({ ...e })); S.recover = g.recover === undefined || g.recover === null ? "" : g.recover; S.slip = g.slip || "";
+  S.banks = (g.banks || []).map((b) => ({ accId: b.accId, amount: b.amount, auto: false }));
+  if (!S.banks.length) S.banks = CFG.banks.map((a) => ({ accId: a, amount: "", auto: true }));
   return true;
 }
 async function syncExist(host) { await checkExisting(); if (applyExist()) draw(host); else recalc(); }
+
+// 対象月が12月のときだけ、源泉徴収票の照合を出す
+function drawGensen(host) {
+  const el = $("sal-gensen"); if (!el) return;
+  el.innerHTML = "";
+  if (!/-12$/.test(S.ym || "")) return;
+  renderGensen(el, Number(S.ym.slice(0, 4)), LIST, { openVoucher: async (m) => {
+    S.ym = m.date.slice(0, 7); S.date = m.date; S.bonus = m.id.startsWith("bonus"); S.recover = "";
+    await checkExisting(); applyExist(); draw(host); window.scrollTo && window.scrollTo(0, 0);
+  } });
+}
 
 function draw(host) {
   const grp = (g) => CFG.items.filter((it) => it.group === g).map((it) => `<label>${esc(it.label)}</label><input type="text" inputmode="numeric" data-k="${esc(it.key)}" value="${S.vals[it.key] ?? ""}">`).join("");
@@ -213,9 +245,9 @@ function draw(host) {
     <div class="actions" style="justify-content:flex-start"><button type="button" id="sal-addx">行を追加</button><button type="button" class="primary" id="sal-save">記帳する</button><span id="sal-saved" class="note" style="align-self:center;margin-left:8px"></span></div>
     <p class="note" id="sal-msg"></p>
     <details style="margin-top:16px"><summary>入力欄の設定（項目の追加・削除、勤務先、振込先）</summary><div id="sal-cfg"></div></details>
-  </section>`;
-  wireTabs(host); drawBanks(); drawExtra(); drawCfg(); recalc();
-  $("sal-ym").addEventListener("change", async (e) => { S.ym = e.target.value || S.ym; S.recover = ""; S.date = defaultPayDate(S.ym, CFG.payDay); $("sal-date").value = S.date; await syncExist(host); });
+  </section><div id="sal-gensen"></div>`;
+  wireTabs(host); drawBanks(); drawExtra(); drawCfg(); recalc(); drawGensen(host);
+  $("sal-ym").addEventListener("change", async (e) => { S.ym = e.target.value || S.ym; S.recover = ""; S.date = defaultPayDate(S.ym, CFG.payDay); $("sal-date").value = S.date; await syncExist(host); drawGensen(host); });
   $("sal-date").addEventListener("change", async (e) => { S.date = e.target.value; S.recover = ""; await syncExist(host); });
   $("sal-bonus").addEventListener("change", async (e) => { S.bonus = e.target.value === "1"; await syncExist(host); });
   $("sal").querySelectorAll("input[data-k]").forEach((i) => i.addEventListener("input", () => { S.vals[i.dataset.k] = parseN(i.value) || ""; recalc(); }));
@@ -350,7 +382,7 @@ async function save() {
     }
     state.allVouchers = null; await loadVouchers();
     msg.textContent = `記帳しました（${S.date}・${S.bonus ? "賞与" : "給与"}）。記帳画面の${month}で見られます。`;
-    LIST = await loadAllVouchers(); await checkExisting(); recalc();
+    LIST = await loadAllVouchers(); await checkExisting(); recalc(); drawGensen($("view"));
   } catch (err) {
     console.error("[給与]", err);
     showError("記帳に失敗しました：" + (err.code || err.message));

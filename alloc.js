@@ -1,8 +1,8 @@
 // 按分（手順I12b）：生活の経費のうち事業にあたる分を、科目×月で1件の仕訳（種別：按分）にして移す
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadAllocRules, loadParties, isClosed } from "./state.js?v=0.2I54";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, openModal, closeModal, showError } from "./util.js?v=0.2I54";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadAllocRules, loadParties, isClosed } from "./state.js?v=0.2I58";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, openModal, closeModal, showError } from "./util.js?v=0.2I58";
 import { doc, setDoc, updateDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { previewTableHtml } from "./entry.js?v=0.2I54";
+import { previewTableHtml } from "./entry.js?v=0.2I58";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const ALLOC_CANDIDATES = [71, 56, 68]; // 通信費・車両費・ソフト・AI利用料
@@ -69,15 +69,21 @@ export function planAlloc(list, acc, month) {
 const sumSide = (L, s) => L.filter((l) => l.side === s).reduce((a, l) => a + l.amount, 0);
 // その月度の按分が済んでいるか（月次締め用）。{ ok, todo:[文] }
 export function allocStatus(list, month) {
-  const todo = [];
+  const todo = [], items = [];
   (state.allocAccs || []).forEach((id) => {
     const acc = state.accountsById[id]; if (!acc || acc.hidden) return;
     const p = planAlloc(list, acc, month), ex = list.find((v) => v.id === allocVid(acc.no, month) && !v.deleted);
-    if (p.undecided.length) todo.push(`${acc.no} ${hk(acc.name)}（割合が未決定 ${p.undecided.length}件）`);
-    else if (p.lines && (!ex || sumSide(ex.lines, "credit") !== p.total)) todo.push(`${acc.no} ${hk(acc.name)}（仕訳が未作成か、金額が変わっています）`);
-    else if (!p.lines && ex) todo.push(`${acc.no} ${hk(acc.name)}（不要な按分仕訳が残っています）`);
+    let msg = "";
+    if (p.undecided.length) msg = `割合が未決定 ${p.undecided.length}件`;
+    else if (p.lines && (!ex || sumSide(ex.lines, "credit") !== p.total)) msg = "仕訳が未作成か、金額が変わっています";
+    else if (!p.lines && ex) msg = "不要な按分仕訳が残っています";
+    if (!msg) return;
+    const label = `${acc.no} ${hk(acc.name)}`;
+    todo.push(`${label}（${msg}）`);
+    // sig：確認済みにしたあとで中身が変わったら、もう一度出すための目印
+    items.push({ accId: id, label, msg, sig: [msg, p.total, p.undecided.reduce((t, g) => t + g.amount, 0), ex ? sumSide(ex.lines, "credit") : 0].join("|") });
   });
-  return { ok: todo.length === 0, todo };
+  return { ok: todo.length === 0, todo, items };
 }
 
 // ---------- ルールの保存 ----------
