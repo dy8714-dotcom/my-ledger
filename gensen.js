@@ -1,11 +1,11 @@
 // 源泉徴収票の照合（給与の対象月が12月のときだけ出す）：3つの数字の照合・PDFの読み込み・所得税の見込み
 // 保存するのは meta/gensen の「年ごとの数字」だけ。PDF そのものや氏名・住所は保存しない
-import { state, col, loadAssets } from "./state.js?v=0.2I58";
-import { $, esc, yen, showError } from "./util.js?v=0.2I58";
+import { state, col, loadAssets } from "./state.js?v=0.2I59";
+import { $, esc, yen, showError } from "./util.js?v=0.2I59";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { computeYear } from "./honchocore.js?v=0.2I58";
-import { loadHoncho } from "./honcho.js?v=0.2I58";
-import { mountFurusato } from "./furusato.js?v=0.2I58";
+import { computeYear } from "./honchocore.js?v=0.2I59";
+import { loadHoncho } from "./honcho.js?v=0.2I59";
+import { mountFurusato } from "./furusato.js?v=0.2I59";
 
 export const FIELDS = [
   ["pay", "支払金額"], ["social", "社会保険料等の金額"], ["tax", "源泉徴収税額"],

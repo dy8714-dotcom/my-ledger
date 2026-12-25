@@ -1,6 +1,6 @@
 // ふるさと納税の目安と住民税の見込み（名古屋市）。数字はすべて概算。保存は meta/furusato の「年ごとの入力」だけ
-import { col } from "./state.js?v=0.2I58";
-import { esc, yen, showError } from "./util.js?v=0.2I58";
+import { col } from "./state.js?v=0.2I59";
+import { esc, yen, showError } from "./util.js?v=0.2I59";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 // 税のルール（2026年12月に確認）。year は所得があった年。改正があれば、ここに年の分岐を足す（過去の年は変えない）
@@ -106,14 +106,15 @@ export async function mountFurusato(host, year, { gs, ledger, bizNet }) {
     const salary = cert ? d.after : salaryIncome(v.pay, year);
     const sameCert = cert && d.dedTotal !== undefined && ["social", "lifeNew", "lifeOld", "lifeCare", "spouse"].every((k) => f[k] === undefined);
     const base = { year, salary, social: v.social, lifeNew: v.lifeNew, lifeOld: v.lifeOld, lifeCare: v.lifeCare, spouse: v.spouse, itDed: sameCert ? d.dedTotal : undefined };
-    const A = calc({ ...base, bizNet: 0 }), B = calc({ ...base, bizNet: v.bizNet, donation: v.donation });
+    const A = calc({ ...base, bizNet: 0, donation: v.donation }), B = calc({ ...base, bizNet: v.bizNet, donation: v.donation });
     const sg = (n) => (n < 0 ? "−" + yen(-n) : yen(n));
     const row = (l, x, y, strong) => `<tr><td>${strong ? `<strong>${l}</strong>` : l}</td>${[x, y].map((n) => `<td class="amt num">${strong ? `<strong>${sg(n)}</strong>` : sg(n)}</td>`).join("")}</tr>`;
     let h = `<div class="tablewrap" style="margin-top:8px;max-width:520px"><table class="tbl" style="min-width:0"><thead><tr><th>項目</th><th class="amt">給与だけ</th><th class="amt">給与＋事業</th></tr></thead><tbody>
       ${row("給与所得", salary, salary)}${row("事業所得（青色申告特別控除の後）", 0, B.biz)}${row("合計の所得", A.income, B.income)}
       ${row("住民税の所得控除の合計", A.ded, B.ded)}${row("住民税の課税所得", A.taxable, B.taxable)}
       ${row("市民税の所得割（調整控除の後）", A.city, B.city)}${row("県民税の所得割（調整控除の後）", A.pref, B.pref)}${row("均等割と森林環境税", A.flat, B.flat)}
-      ${row(`住民税の年額（${year + 1}年6月から）`, A.annual, B.annual, true)}${row("所得税の見込み", A.it, B.it)}
+      ${row(`住民税の年額（${year + 1}年6月から）`, A.annual, B.annual, true)}<tr><td><strong>寄付した後の住民税</strong>${v.donation > 0 ? `（寄付 ${yen(v.donation)}円）` : ""}</td>${[A, B].map((c) => `<td class="amt num">${v.donation > 0 ? `<strong>${yen(Math.floor((c.annual - c.resCut) / 100) * 100)}</strong>` : "—"}</td>`).join("")}</tr>
+      ${row("所得税の見込み（寄付の前）", A.it, B.it)}
       ${row("ふるさと納税の上限の目安", A.limit, B.limit, true)}</tbody></table></div>
       <p class="note">住民税の控除の内訳：社会保険料 ${yen(v.social)}＋生命保険料 ${yen(B.life)}＋配偶者 ${yen(B.spouseRes)}＋基礎 ${yen(rulesFor(year).basic)}。</p>`;
     if (v.bizNet < 650000) h += `<p class="note">事業の利益があと ${yen(650000 - v.bizNet)}円を超えるまでは、青色申告の控除で事業所得は0円のままです。</p>`;

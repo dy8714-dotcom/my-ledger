@@ -1,10 +1,10 @@
 // 元帳・検索（条件で絞り込み、科目を1つ選ぶと残高を積み上げて表示）
-import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I58";
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I58";
-import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I58";
-import { createCombo } from "./combo.js?v=0.2I58";
-import { openEdit } from "./entry.js?v=0.2I58";
-import { openBulkEdit } from "./bulkedit.js?v=0.2I58";
+import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I59";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I59";
+import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I59";
+import { createCombo } from "./combo.js?v=0.2I59";
+import { openEdit } from "./entry.js?v=0.2I59";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I59";
 import { doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -102,6 +102,28 @@ export function runSearch(all, c, accountsById) {
   return { rows, opening, ledgerMode: accSet.size > 0, single: accSet.size === 1 };
 }
 
+// ---------- 小計：科目別・分野別・科目×取引先 ----------
+// 金額は科目の向きに合わせた差し引き（費用・資産＝借方−貸方、収益・負債＝貸方−借方）。
+// 科目を選んでいないときは費用だけを集計する。「事業／生活」の条件は、行ごとにも当てはめる。
+export function crossSum(res, cond, accountsById) {
+  const lines = [];
+  res.rows.forEach((x) => (res.ledgerMode ? [x.l] : x.v.lines).forEach((l) => {
+    const a = accountsById[l.accId];
+    if (!a || x.v.kind === "carry") return;
+    if (!res.ledgerMode && a.kind !== "expense") return;
+    if (cond.biz.length && ["expense", "revenue"].includes(a.kind) && !cond.biz.includes(l.biz)) return;
+    const debitSide = a.side !== "credit";
+    lines.push({ accId: a.id, fieldId: x.v.fieldId || "", partyId: x.v.partyId || "", amt: (l.side === "debit" ? l.amount : -l.amount) * (debitSide ? 1 : -1), debitSide });
+  }));
+  const group = (key) => {
+    const m = new Map();
+    lines.forEach((l) => { const g = m.get(l[key]) || { id: l[key], n: 0, amt: 0, by: {} }; g.n++; g.amt += l.amt; g.by[l.accId] = (g.by[l.accId] || 0) + l.amt; m.set(l[key], g); });
+    return [...m.values()].sort((a, b) => b.amt - a.amt);
+  };
+  const accounts = group("accId").sort((a, b) => ((accountsById[a.id] || {}).no || 0) - ((accountsById[b.id] || {}).no || 0));
+  return { accounts, fields: group("fieldId"), parties: group("partyId"), total: lines.reduce((s, l) => s + l.amt, 0), n: lines.length, mixed: new Set(lines.map((l) => l.debitSide)).size > 1 };
+}
+
 // ---------- 保存した検索 ----------
 const SEED_SEARCHES = () => {
   const uber = state.parties.find((p) => norm(p.name) === "uber");
@@ -183,7 +205,7 @@ function drawScreen(all) {
       </div>
       <div class="lgrow"><button type="button" class="sub" id="lg-clear">条件をクリア</button>
         <span class="note">同じ条件の中で複数選ぶと「どれか」、違う条件どうしは「すべて満たす」です。</span><span class="spacer"></span>
-        <label class="note">小計 <select id="lg-sub"><option value="none">なし</option><option value="month">月別</option><option value="party">取引先別</option></select></label>
+        <label class="note">小計 <select id="lg-sub"><option value="none">なし</option><option value="month">月別</option><option value="party">取引先別</option><option value="account">科目別</option><option value="field">分野別</option><option value="cross">科目×取引先</option></select></label>
         <button type="button" class="sub" id="lg-csv">CSV</button><button type="button" class="sub" id="lg-print">印刷</button></div>
       <p id="lg-msg" class="note"></p>
     </div>
@@ -362,6 +384,7 @@ function drawScreen(all) {
     // 小計
     const sub = $("lg-subtotal");
     if (L.mode === "none" || !n) sub.innerHTML = "";
+    else if (["account", "field", "cross"].includes(L.mode)) sub.innerHTML = crossHtml(crossSum(res, C(), state.accountsById), L.mode, res.ledgerMode);
     else {
       const groups = new Map();
       rows.forEach((x) => {
@@ -378,6 +401,33 @@ function drawScreen(all) {
       sub.innerHTML = `<div class="lgsub" style="--cols:${sc}"><div class="lgr lgh">${cell(L.mode === "month" ? "月度" : "取引先")}${cell("件数", "r")}${ledgerMode ? cell("借方", "r") + cell("貸方", "r") : cell("金額", "r")}</div>` +
         list.map(([k, g]) => `<div class="lgr">${cell(esc(k))}${cell(g.n, "r num")}${ledgerMode ? cell(yen(g.d), "r num") + cell(yen(g.c), "r num") : cell(yen(g.t), "r num")}</div>`).join("") + `</div>`;
     }
+  }
+
+  function crossHtml(s, mode, ledgerMode) {
+    if (!s.n) return `<p class="note" style="margin:12px 16px">${ledgerMode ? "小計にする行がありません。" : "費用の行がありません。科目を選ぶと、その科目を集計します。"}</p>`;
+    const acc = (id) => (state.accountsById[id] || {}).name || "？";
+    const fld = (id) => hk((state.fieldsById[id] || {}).name || "（分野なし）");
+    const pty = (id) => hk((state.partiesById[id] || {}).name || "（取引先なし）");
+    const cell = (h, cls = "") => `<div class="${cls}">${h}</div>`;
+    const sg = (v) => (v < 0 ? "−" + yen(-v) : yen(v));
+    const pct = (v) => (s.total > 0 && !s.mixed ? Math.round(v / s.total * 100) + "%" : "");
+    let notes = ledgerMode ? "" : "科目を選んでいないので、費用だけを集計しています。";
+    if (s.mixed) notes += "収益・負債と費用・資産が混ざっています。合計は単純に足した数字なので、科目ごとに見てください。";
+    if (C().biz.length) notes += "事業／生活の条件に合う行だけを集計しています。";
+    let cols, head, body, tot;
+    if (mode === "cross") {
+      cols = `180px repeat(${s.accounts.length}, 120px) 120px`;
+      head = cell("取引先") + s.accounts.map((a) => cell(esc(acc(a.id)), "r")).join("") + cell("合計", "r");
+      body = s.parties.map((p) => `<div class="lgr">${cell(esc(pty(p.id)))}${s.accounts.map((a) => cell(sg(p.by[a.id] || 0), "r num")).join("")}${cell(sg(p.amt), "r num b")}</div>`).join("");
+      tot = cell("合計") + s.accounts.map((a) => cell(sg(a.amt), "r num")).join("") + cell(sg(s.total), "r num");
+    } else {
+      const list = mode === "account" ? s.accounts : s.fields, name = mode === "account" ? acc : fld;
+      cols = "200px 80px 130px 70px";
+      head = cell(mode === "account" ? "科目" : "分野") + cell("件数", "r") + cell("金額", "r") + cell("割合", "r");
+      body = list.map((g) => `<div class="lgr">${cell(esc(name(g.id)))}${cell(g.n, "r num")}${cell(sg(g.amt), "r num")}${cell(pct(g.amt), "r num")}</div>`).join("");
+      tot = cell("合計") + cell(s.n, "r num") + cell(sg(s.total), "r num") + cell(pct(s.total), "r num");
+    }
+    return `${notes ? `<p class="note" style="margin:10px 16px 0">${notes}</p>` : ""}<div class="lgsubwrap"><div class="lgsub" style="--cols:${cols}"><div class="lgr lgh">${head}</div>${body}<div class="lgr tot">${tot}</div></div></div>`;
   }
 
   // --- 選んでまとめて編集 ---

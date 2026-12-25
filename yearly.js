@@ -1,14 +1,14 @@
 // 年次決算：年ごとの控え（yearly/{YYYY}）・按分の確認・本帳簿の年の確定（taxYears/{YYYY）・読み込みの絞り込み
-import { state, col, loadEverything, loadYearly, loadAssets, loadClosings, isClosed } from "./state.js?v=0.2I58";
-import { $, esc, yen, showError } from "./util.js?v=0.2I58";
-import { ledgerTotals } from "./gensen.js?v=0.2I58";
-import { openGensen } from "./salary.js?v=0.2I58";
+import { state, col, loadEverything, loadYearly, loadAssets, loadClosings, isClosed } from "./state.js?v=0.2I59";
+import { $, esc, yen, showError } from "./util.js?v=0.2I59";
+import { ledgerTotals } from "./gensen.js?v=0.2I59";
+import { openGensen } from "./salary.js?v=0.2I59";
 import { doc, getDoc, setDoc, deleteDoc, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { buildYearly, checkYearly, confirmRecord, diffRecord, yearOf } from "./yearlycore.js?v=0.2I58";
-import { computeYear, openingFor } from "./honchocore.js?v=0.2I58";
-import { loadHoncho } from "./honcho.js?v=0.2I58";
-import { allocStatus } from "./alloc.js?v=0.2I58";
-import { makeCopy } from "./backup.js?v=0.2I58";
+import { buildYearly, checkYearly, confirmRecord, diffRecord, yearOf } from "./yearlycore.js?v=0.2I59";
+import { computeYear, openingFor } from "./honchocore.js?v=0.2I59";
+import { loadHoncho } from "./honcho.js?v=0.2I59";
+import { allocStatus } from "./alloc.js?v=0.2I59";
+import { makeCopy } from "./backup.js?v=0.2I59";
 
 const FIRST = 2026;
 // ①の「確認済み」。数字は変えず、meta/yearAlloc に目印だけ残す
@@ -136,8 +136,8 @@ export async function renderYearly() {
     <div class="card" style="margin:10px 0;padding:12px">
       <h3>④ 読み込みの絞り込み</h3>
       <p>いま：${state.narrowInfo ? `<span class="okbadge">絞り込み中（${state.narrowInfo.from}年以降＋${state.narrowInfo.base}年末の繰越）</span>` : `<span class="note">全期間を読んでいます</span>`}</p>
-      <p class="note">入にすると、アプリ起動時に「前年と今年」の仕訳だけを読み、それより前は ${baseY}年末の控えから繰越の1本で補います。仕訳が増えても読み込みが重くならないための仕組みです。繰越の仕訳は保存されません。以前の年の損益は「元入金（期首純資産）」にまとまって表示されます。</p>
-      ${canNarrow ? "" : `<p class="warnbadge">${baseY}年末の控えが無いか古いので、まだ入にできません。${baseY}年を選んで②で控えを作ってください。</p>`}
+      <p class="note">入にすると、アプリ起動時に「前年と今年」の仕訳だけを読み、それより前は ${Math.max(baseY, FIRST)}年末の控えから繰越の1本で補います。仕訳が増えても読み込みが重くならないための仕組みです。繰越の仕訳は保存されません。以前の年の損益は「元入金（期首純資産）」にまとまって表示されます。</p>
+      ${canNarrow ? "" : baseY < FIRST ? `<p class="note">この機能は${FIRST + 2}年から使えます（${FIRST}年末の控えを使います）。今は何もしなくて大丈夫です。</p>` : `<p class="warnbadge">${baseY}年末の控えが無いか古いので、まだ入にできません。${baseY}年を選んで②で控えを作ってください。</p>`}
       <label><input type="checkbox" id="yr-narrow"${cfg.narrow ? " checked" : ""}${canNarrow || cfg.narrow ? "" : " disabled"}> 前年と今年だけ読む</label>
       <button type="button" id="yr-all">いまだけ全期間を読む</button>
     </div>`;
