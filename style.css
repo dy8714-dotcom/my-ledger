@@ -709,3 +709,9 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 .lgsubwrap { overflow-x: auto; max-width: 100%; }
 .lgsub .lgr.tot > div { font-weight: bold; background: #f5f2ea; }
 @media print { .lgsubwrap { overflow: visible; } }
+
+.lgfold .lgscroll, .lgfold #lg-bulk { display: none !important; }
+#lg-subtotal { scroll-margin-top: 70px; }
+.lgtop { position: fixed; right: 16px; bottom: 18px; z-index: 5; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
+@media print { .lgtop, #lg-toggle { display: none !important; } }
+.lgtop { background: #fff; }

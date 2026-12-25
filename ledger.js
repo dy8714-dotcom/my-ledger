@@ -1,10 +1,10 @@
 // 元帳・検索（条件で絞り込み、科目を1つ選ぶと残高を積み上げて表示）
-import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I59";
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I59";
-import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I59";
-import { createCombo } from "./combo.js?v=0.2I59";
-import { openEdit } from "./entry.js?v=0.2I59";
-import { openBulkEdit } from "./bulkedit.js?v=0.2I59";
+import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I60";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I60";
+import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I60";
+import { createCombo } from "./combo.js?v=0.2I60";
+import { openEdit } from "./entry.js?v=0.2I60";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I60";
 import { doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -102,26 +102,42 @@ export function runSearch(all, c, accountsById) {
   return { rows, opening, ledgerMode: accSet.size > 0, single: accSet.size === 1 };
 }
 
-// ---------- 小計：科目別・分野別・科目×取引先 ----------
+// ---------- 小計：月別・取引先別・科目別・分野別・科目×取引先（全体・事業・生活） ----------
 // 金額は科目の向きに合わせた差し引き（費用・資産＝借方−貸方、収益・負債＝貸方−借方）。
-// 科目を選んでいないときは費用だけを集計する。「事業／生活」の条件は、行ごとにも当てはめる。
-export function crossSum(res, cond, accountsById) {
+// 科目を選んでいないときは費用だけ。事業／生活に分けるのは収益と費用の行。売掛金（20）は事業として扱う。
+export function crossSum(res, accountsById) {
   const lines = [];
   res.rows.forEach((x) => (res.ledgerMode ? [x.l] : x.v.lines).forEach((l) => {
     const a = accountsById[l.accId];
     if (!a || x.v.kind === "carry") return;
     if (!res.ledgerMode && a.kind !== "expense") return;
-    if (cond.biz.length && ["expense", "revenue"].includes(a.kind) && !cond.biz.includes(l.biz)) return;
+    const pl = a.kind === "expense" || a.kind === "revenue";
+    const scope = pl ? (l.biz === "biz" ? "biz" : "life") : a.no === 20 ? "biz" : "";
     const debitSide = a.side !== "credit";
-    lines.push({ accId: a.id, fieldId: x.v.fieldId || "", partyId: x.v.partyId || "", amt: (l.side === "debit" ? l.amount : -l.amount) * (debitSide ? 1 : -1), debitSide });
+    lines.push({ accId: a.id, month: x.v.month, fieldId: x.v.fieldId || "", partyId: x.v.partyId || "", scope, pl, no: a.no, amt: (l.side === "debit" ? l.amount : -l.amount) * (debitSide ? 1 : -1), debitSide });
   }));
+  const blank = (id) => ({ id, n: 0, all: 0, biz: 0, life: 0, by: {} });
+  const add = (g, l) => {
+    g.n++; g.all += l.amt; if (l.scope) g[l.scope] += l.amt;
+    const c = g.by[l.accId] || (g.by[l.accId] = { all: 0, biz: 0, life: 0 });
+    c.all += l.amt; if (l.scope) c[l.scope] += l.amt;
+  };
   const group = (key) => {
     const m = new Map();
-    lines.forEach((l) => { const g = m.get(l[key]) || { id: l[key], n: 0, amt: 0, by: {} }; g.n++; g.amt += l.amt; g.by[l.accId] = (g.by[l.accId] || 0) + l.amt; m.set(l[key], g); });
-    return [...m.values()].sort((a, b) => b.amt - a.amt);
+    lines.forEach((l) => { let g = m.get(l[key]); if (!g) m.set(l[key], (g = blank(l[key]))); add(g, l); });
+    return [...m.values()].sort((a, b) => b.all - a.all);
   };
-  const accounts = group("accId").sort((a, b) => ((accountsById[a.id] || {}).no || 0) - ((accountsById[b.id] || {}).no || 0));
-  return { accounts, fields: group("fieldId"), parties: group("partyId"), total: lines.reduce((s, l) => s + l.amt, 0), n: lines.length, mixed: new Set(lines.map((l) => l.debitSide)).size > 1 };
+  const total = blank("");
+  lines.forEach((l) => add(total, l));
+  // 列の出し方：収益・費用があれば3列。売掛金だけなら事業の1列。ほかの資産・負債だけなら全体の1列
+  const scopes = lines.some((l) => l.pl) ? ["all", "biz", "life"] : lines.length && lines.every((l) => l.no === 20) ? ["biz"] : ["all"];
+  const monthIdx = (m) => { const [y, mm] = String(m).split(".").map(Number); return y * 12 + mm; };
+  return {
+    month: group("month").sort((a, b) => monthIdx(a.id) - monthIdx(b.id)),
+    party: group("partyId"), field: group("fieldId"),
+    account: group("accId").sort((a, b) => ((accountsById[a.id] || {}).no || 0) - ((accountsById[b.id] || {}).no || 0)),
+    total, scopes, mixed: new Set(lines.map((l) => l.debitSide)).size > 1
+  };
 }
 
 // ---------- 保存した検索 ----------
@@ -206,13 +222,15 @@ function drawScreen(all) {
       <div class="lgrow"><button type="button" class="sub" id="lg-clear">条件をクリア</button>
         <span class="note">同じ条件の中で複数選ぶと「どれか」、違う条件どうしは「すべて満たす」です。</span><span class="spacer"></span>
         <label class="note">小計 <select id="lg-sub"><option value="none">なし</option><option value="month">月別</option><option value="party">取引先別</option><option value="account">科目別</option><option value="field">分野別</option><option value="cross">科目×取引先</option></select></label>
+        <button type="button" class="sub" id="lg-jump" hidden>小計へ ↓</button>
         <button type="button" class="sub" id="lg-csv">CSV</button><button type="button" class="sub" id="lg-print">印刷</button></div>
       <p id="lg-msg" class="note"></p>
     </div>
-    <div class="panel nopad"><div class="panel-head"><h3><span class="bar"></span><span id="lg-title">結果</span></h3></div>
+    <div class="panel nopad" id="lg-result"><div class="panel-head"><h3><span class="bar"></span><span id="lg-title">結果</span></h3><button type="button" class="sub small" id="lg-toggle"></button></div>
       <div id="lg-bulk" class="lgrow" style="padding:6px 12px"></div>
       <div class="lgscroll"><div class="lgtable" id="lg-grid"><div id="lg-head"></div><div id="lg-body"></div><div id="lg-foot"></div></div></div>
-      <div id="lg-subtotal"></div></div>`;
+      <div id="lg-subtotal"></div></div>
+    <button type="button" class="sub lgtop" id="lg-top">一番上へ ↑</button>`;
 
   // --- 科目・分野・取引先のチップ入力 ---
   const labelAcc = (id) => { const a = state.accountsById[id]; return a ? `${a.no} ${a.name}` : ""; };
@@ -381,54 +399,67 @@ function drawScreen(all) {
     drawBulk(allIds);
     $("lg-title").textContent = `結果　${n}件${n > LIMIT ? `（先頭の${LIMIT}件を表示）` : ""}`;
 
-    // 小計
-    const sub = $("lg-subtotal");
-    if (L.mode === "none" || !n) sub.innerHTML = "";
-    else if (["account", "field", "cross"].includes(L.mode)) sub.innerHTML = crossHtml(crossSum(res, C(), state.accountsById), L.mode, res.ledgerMode);
-    else {
-      const groups = new Map();
-      rows.forEach((x) => {
-        const k = L.mode === "month" ? x.v.month + "月度" : hk((state.partiesById[x.v.partyId] || {}).name || "（取引先なし）");
-        const g = groups.get(k) || { n: 0, d: 0, c: 0, t: 0 };
-        g.n++;
-        if (ledgerMode) { if (x.l.side === "debit") g.d += x.l.amount; else g.c += x.l.amount; } else g.t += x.total;
-        groups.set(k, g);
-      });
-      const list = [...groups.entries()];
-      if (L.mode === "party") list.sort((a, b) => (b[1].d + b[1].c + b[1].t) - (a[1].d + a[1].c + a[1].t));
-      const sc = ledgerMode ? "180px 90px 130px 130px" : "180px 90px 130px";
-      const cell = (h, cls = "") => `<div class="${cls}">${h}</div>`;
-      sub.innerHTML = `<div class="lgsub" style="--cols:${sc}"><div class="lgr lgh">${cell(L.mode === "month" ? "月度" : "取引先")}${cell("件数", "r")}${ledgerMode ? cell("借方", "r") + cell("貸方", "r") : cell("金額", "r")}</div>` +
-        list.map(([k, g]) => `<div class="lgr">${cell(esc(k))}${cell(g.n, "r num")}${ledgerMode ? cell(yen(g.d), "r num") + cell(yen(g.c), "r num") : cell(yen(g.t), "r num")}</div>`).join("") + `</div>`;
-    }
+    drawSub();
   }
 
-  function crossHtml(s, mode, ledgerMode) {
-    if (!s.n) return `<p class="note" style="margin:12px 16px">${ledgerMode ? "小計にする行がありません。" : "費用の行がありません。科目を選ぶと、その科目を集計します。"}</p>`;
+  const SCOPE_NAME = { all: "全体", biz: "事業", life: "生活" };
+  // 小計は、上の「事業／生活」のチェックに関係なく、全体・事業・生活を比べる
+  function drawSub() {
+    const sub = $("lg-subtotal");
+    $("lg-jump").hidden = L.mode === "none";
+    if (L.mode === "none") { sub.innerHTML = ""; return; }
+    const res = C().biz.length ? runSearch(all, { ...C(), biz: [] }, state.accountsById) : last;
+    sub.innerHTML = subHtml(crossSum(res, state.accountsById), L.mode, res.ledgerMode);
+    sub.querySelectorAll("[data-scope]").forEach((b) => b.addEventListener("click", () => { L.scope = b.dataset.scope; drawSub(); }));
+  }
+  function subHtml(s, mode, ledgerMode) {
+    if (!s.total.n) return `<p class="note" style="margin:12px 16px">${ledgerMode ? "小計にする行がありません。" : "費用の行がありません。科目を選ぶと、その科目を集計します。"}</p>`;
     const acc = (id) => (state.accountsById[id] || {}).name || "？";
-    const fld = (id) => hk((state.fieldsById[id] || {}).name || "（分野なし）");
-    const pty = (id) => hk((state.partiesById[id] || {}).name || "（取引先なし）");
+    const name = {
+      month: (id) => id + "月度", account: acc,
+      field: (id) => hk((state.fieldsById[id] || {}).name || "（分野なし）"),
+      party: (id) => hk((state.partiesById[id] || {}).name || "（取引先なし）")
+    };
     const cell = (h, cls = "") => `<div class="${cls}">${h}</div>`;
     const sg = (v) => (v < 0 ? "−" + yen(-v) : yen(v));
-    const pct = (v) => (s.total > 0 && !s.mixed ? Math.round(v / s.total * 100) + "%" : "");
     let notes = ledgerMode ? "" : "科目を選んでいないので、費用だけを集計しています。";
     if (s.mixed) notes += "収益・負債と費用・資産が混ざっています。合計は単純に足した数字なので、科目ごとに見てください。";
-    if (C().biz.length) notes += "事業／生活の条件に合う行だけを集計しています。";
-    let cols, head, body, tot;
+    let cols, head, body, tot, tools = "";
     if (mode === "cross") {
-      cols = `180px repeat(${s.accounts.length}, 120px) 120px`;
-      head = cell("取引先") + s.accounts.map((a) => cell(esc(acc(a.id)), "r")).join("") + cell("合計", "r");
-      body = s.parties.map((p) => `<div class="lgr">${cell(esc(pty(p.id)))}${s.accounts.map((a) => cell(sg(p.by[a.id] || 0), "r num")).join("")}${cell(sg(p.amt), "r num b")}</div>`).join("");
-      tot = cell("合計") + s.accounts.map((a) => cell(sg(a.amt), "r num")).join("") + cell(sg(s.total), "r num");
+      const sc = s.scopes.includes(L.scope) ? L.scope : s.scopes[0];
+      if (s.scopes.length > 1) tools = `<div class="seg" style="margin:10px 16px 0">${s.scopes.map((k) => `<button type="button" data-scope="${k}" class="${k === sc ? "on" : ""}">${SCOPE_NAME[k]}</button>`).join("")}</div>`;
+      const has = (g) => Object.values(g.by).some((c) => c[sc]);
+      const accs = s.account.filter(has), parties = s.party.filter(has).sort((a, b) => b[sc] - a[sc]);
+      if (!accs.length) return tools + `<p class="note" style="margin:12px 16px">${SCOPE_NAME[sc]}の行はありません。</p>`;
+      cols = `180px repeat(${accs.length}, 120px) 120px`;
+      head = cell("取引先") + accs.map((a) => cell(esc(acc(a.id)), "r")).join("") + cell(`合計（${SCOPE_NAME[sc]}）`, "r");
+      body = parties.map((p) => `<div class="lgr">${cell(esc(name.party(p.id)))}${accs.map((a) => cell(sg((p.by[a.id] || {})[sc] || 0), "r num")).join("")}${cell(sg(p[sc]), "r num b")}</div>`).join("");
+      tot = cell("合計") + accs.map((a) => cell(sg(a[sc]), "r num")).join("") + cell(sg(s.total[sc]), "r num");
     } else {
-      const list = mode === "account" ? s.accounts : s.fields, name = mode === "account" ? acc : fld;
-      cols = "200px 80px 130px 70px";
-      head = cell(mode === "account" ? "科目" : "分野") + cell("件数", "r") + cell("金額", "r") + cell("割合", "r");
-      body = list.map((g) => `<div class="lgr">${cell(esc(name(g.id)))}${cell(g.n, "r num")}${cell(sg(g.amt), "r num")}${cell(pct(g.amt), "r num")}</div>`).join("");
-      tot = cell("合計") + cell(s.n, "r num") + cell(sg(s.total), "r num") + cell(pct(s.total), "r num");
+      const pctOn = (mode === "account" || mode === "field") && !s.mixed && s.scopes[0] === "all" && s.total.all > 0;
+      const pct = (v) => (pctOn ? cell(Math.round(v / s.total.all * 100) + "%", "r num") : "");
+      const money = (g) => s.scopes.map((k) => cell(sg(g[k]), "r num")).join("");
+      cols = `190px 70px repeat(${s.scopes.length}, 120px)${pctOn ? " 70px" : ""}`;
+      head = cell({ month: "月度", party: "取引先", account: "科目", field: "分野" }[mode]) + cell("件数", "r") + s.scopes.map((k) => cell(SCOPE_NAME[k], "r")).join("") + (pctOn ? cell("割合", "r") : "");
+      body = s[mode].map((g) => `<div class="lgr">${cell(esc(name[mode](g.id)))}${cell(g.n, "r num")}${money(g)}${pct(g.all)}</div>`).join("");
+      tot = cell("合計") + cell(s.total.n, "r num") + money(s.total) + pct(s.total.all);
     }
-    return `${notes ? `<p class="note" style="margin:10px 16px 0">${notes}</p>` : ""}<div class="lgsubwrap"><div class="lgsub" style="--cols:${cols}"><div class="lgr lgh">${head}</div>${body}<div class="lgr tot">${tot}</div></div></div>`;
+    return `${tools}${notes ? `<p class="note" style="margin:10px 16px 0">${notes}</p>` : ""}<div class="lgsubwrap"><div class="lgsub" style="--cols:${cols}"><div class="lgr lgh">${head}</div>${body}<div class="lgr tot">${tot}</div></div></div>`;
   }
+
+  // --- 結果の一覧の折りたたみ（端末ごとに覚える） ---
+  const FOLD = "lg-fold";
+  let folded = false;
+  try { folded = localStorage.getItem(FOLD) === "1"; } catch (e) { /* 保存できない端末では開いた状態 */ }
+  function applyFold() {
+    $("lg-result").classList.toggle("lgfold", folded);
+    $("lg-toggle").textContent = folded ? "▸ 一覧を開く" : "▾ 一覧を折りたたむ";
+    $("lg-toggle").setAttribute("aria-expanded", String(!folded));
+  }
+  $("lg-toggle").addEventListener("click", () => { folded = !folded; try { localStorage.setItem(FOLD, folded ? "1" : "0"); } catch (e) { /* 覚えないだけ */ } applyFold(); });
+  $("lg-jump").addEventListener("click", () => { const el = $("lg-subtotal"); if (el.scrollIntoView) el.scrollIntoView({ behavior: "smooth", block: "start" }); });
+  $("lg-top").addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+  applyFold();
 
   // --- 選んでまとめて編集 ---
   const curIds = () => [...new Set((last ? last.rows : []).map((x) => x.v.id))];

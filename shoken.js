@@ -1,7 +1,7 @@
 // 証憑番号：事業の経費の伝票に、月ごとに1から、記載順（seq）で番号を付ける。番号だけを持つ（画像は持たない）。
 // 付けた番号は変えない（欠番はそのまま）。削除した伝票・事業でなくなった伝票の番号は「欠番」として証憑一覧に出す。
-import { state, col, db, isClosed } from "./state.js?v=0.2I59";
-import { $, esc, yen, hk, showError } from "./util.js?v=0.2I59";
+import { state, col, db, isClosed } from "./state.js?v=0.2I60";
+import { $, esc, yen, hk, showError } from "./util.js?v=0.2I60";
 import { doc, getDocs, query, where, writeBatch, updateDoc, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const NOT_RECEIPT = ["alloc", "monthend", "adjust", "valuation", "depr"]; // 領収書のない（決算の）仕訳

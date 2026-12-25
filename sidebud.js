@@ -1,10 +1,10 @@
 // 記帳画面の横に出す、予算のミニ表示。残高表（sidebal.js）と左右が連動して入れ替わる。隠す／表示ができる
-import { state } from "./state.js?v=0.2I59";
-import { esc, yen, hk, ymd } from "./util.js?v=0.2I59";
-import { loadPref as loadBalPref, savePref as saveBalPref } from "./sidebal.js?v=0.2I59";
-import { loadBudget, barHtml } from "./budget.js?v=0.2I59";
-import { ensureCalYm, miniCalHtml, miniCalHidden, setMiniCalHidden, shiftYm, ymToMonth } from "./calendar.js?v=0.2I59";
-import { buildBudget, expenseVouchers } from "./budgetcore.js?v=0.2I59";
+import { state } from "./state.js?v=0.2I60";
+import { esc, yen, hk, ymd } from "./util.js?v=0.2I60";
+import { loadPref as loadBalPref, savePref as saveBalPref } from "./sidebal.js?v=0.2I60";
+import { loadBudget, barHtml } from "./budget.js?v=0.2I60";
+import { ensureCalYm, miniCalHtml, miniCalHidden, setMiniCalHidden, shiftYm, ymToMonth } from "./calendar.js?v=0.2I60";
+import { buildBudget, expenseVouchers } from "./budgetcore.js?v=0.2I60";
 
 const KEY = "ledger.sideBud";
 let calYm = "", calFor = ""; // 小さなカレンダーで見ている月（記帳の月度が変わったら、その月度に戻る）

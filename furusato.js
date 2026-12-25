@@ -1,6 +1,6 @@
 // ふるさと納税の目安と住民税の見込み（名古屋市）。数字はすべて概算。保存は meta/furusato の「年ごとの入力」だけ
-import { col } from "./state.js?v=0.2I59";
-import { esc, yen, showError } from "./util.js?v=0.2I59";
+import { col } from "./state.js?v=0.2I60";
+import { esc, yen, showError } from "./util.js?v=0.2I60";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 // 税のルール（2026年12月に確認）。year は所得があった年。改正があれば、ここに年の分岐を足す（過去の年は変えない）
