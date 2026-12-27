@@ -1,10 +1,10 @@
 // 元帳・検索（条件で絞り込み、科目を1つ選ぶと残高を積み上げて表示）
-import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I60";
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I60";
-import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I60";
-import { createCombo } from "./combo.js?v=0.2I60";
-import { openEdit } from "./entry.js?v=0.2I60";
-import { openBulkEdit } from "./bulkedit.js?v=0.2I60";
+import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I61";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I61";
+import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I61";
+import { createCombo } from "./combo.js?v=0.2I61";
+import { openEdit } from "./entry.js?v=0.2I61";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I61";
 import { doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -114,11 +114,11 @@ export function crossSum(res, accountsById) {
     const pl = a.kind === "expense" || a.kind === "revenue";
     const scope = pl ? (l.biz === "biz" ? "biz" : "life") : a.no === 20 ? "biz" : "";
     const debitSide = a.side !== "credit";
-    lines.push({ accId: a.id, month: x.v.month, fieldId: x.v.fieldId || "", partyId: x.v.partyId || "", scope, pl, no: a.no, amt: (l.side === "debit" ? l.amount : -l.amount) * (debitSide ? 1 : -1), debitSide });
+    lines.push({ accId: a.id, month: x.v.month, fieldId: x.v.fieldId || "", partyId: x.v.partyId || "", scope, pl, no: a.no, v: x.v, memo: l.memo || "", amt: (l.side === "debit" ? l.amount : -l.amount) * (debitSide ? 1 : -1), debitSide });
   }));
-  const blank = (id) => ({ id, n: 0, all: 0, biz: 0, life: 0, by: {} });
+  const blank = (id) => ({ id, n: 0, all: 0, biz: 0, life: 0, by: {}, lines: [] });
   const add = (g, l) => {
-    g.n++; g.all += l.amt; if (l.scope) g[l.scope] += l.amt;
+    g.n++; g.lines.push(l); g.all += l.amt; if (l.scope) g[l.scope] += l.amt;
     const c = g.by[l.accId] || (g.by[l.accId] = { all: 0, biz: 0, life: 0 });
     c.all += l.amt; if (l.scope) c[l.scope] += l.amt;
   };
@@ -409,43 +409,136 @@ function drawScreen(all) {
     $("lg-jump").hidden = L.mode === "none";
     if (L.mode === "none") { sub.innerHTML = ""; return; }
     const res = C().biz.length ? runSearch(all, { ...C(), biz: [] }, state.accountsById) : last;
-    sub.innerHTML = subHtml(crossSum(res, state.accountsById), L.mode, res.ledgerMode);
-    sub.querySelectorAll("[data-scope]").forEach((b) => b.addEventListener("click", () => { L.scope = b.dataset.scope; drawSub(); }));
+    const s = crossSum(res, state.accountsById);
+    subData = s;
+    sub.innerHTML = subHtml(s, L.mode, res.ledgerMode);
+  }
+  let subData = null;
+  const MODE_NAME = { month: "月別", party: "取引先別", account: "科目別", field: "分野別", cross: "科目×取引先" };
+  const accName = (id) => (state.accountsById[id] || {}).name || "？";
+  const nameOf = {
+    month: (id) => id + "月度", account: accName,
+    field: (id) => (state.fieldsById[id] || {}).name || "（分野なし）",
+    party: (id) => (state.partiesById[id] || {}).name || "（取引先なし）"
+  };
+  const sg = (v) => (v < 0 ? "−" + yen(-v) : yen(v));
+  const openSet = () => (L.open = L.open || new Set());
+  const sortOf = (mode) => (L.sort = L.sort || {})[mode] || { key: mode === "account" || mode === "month" ? "name" : mode === "cross" ? "total" : "all", dir: mode === "account" || mode === "month" ? 1 : -1 };
+  // 見出しで並べ替え。名前の列は、科目＝番号順、月度＝月の順、分野＝番号順、取引先＝名前順
+  function sorted(list, mode, val) {
+    const { key, dir } = sortOf(mode);
+    const kind = mode === "cross" ? "party" : mode;
+    const no = (o) => +(o && o.no) || 0;
+    const byName = (a, b) => kind === "account" ? no(state.accountsById[a.id]) - no(state.accountsById[b.id])
+      : kind === "field" ? no(state.fieldsById[a.id]) - no(state.fieldsById[b.id])
+      : kind === "month" ? a.mi - b.mi
+      : nameOf.party(a.id).localeCompare(nameOf.party(b.id), "ja");
+    list.forEach((g, i) => { g.mi = i; }); // 月別は月の順で渡ってくる
+    return [...list].sort((a, b) => (key === "name" ? byName(a, b) : val(a, key) - val(b, key)) * dir || byName(a, b));
+  }
+  const th = (mode, key, label, cls = "") => {
+    const c = sortOf(mode);
+    return `<th class="${cls}"><button type="button" class="sth" data-sort="${key}">${label}${c.key === key ? (c.dir > 0 ? " ▲" : " ▼") : ""}</button></th>`;
+  };
+  // 開いた明細。押すとその仕訳を開く
+  function detail(list, mode, span) {
+    return [...list].sort((a, b) => (a.v.date < b.v.date ? -1 : a.v.date > b.v.date ? 1 : (+a.v.seq || 0) - (+b.v.seq || 0))).map((l) => {
+      const p = l.partyId ? nameOf.party(l.partyId) : "";
+      const what = [mode === "account" || mode === "cross" ? "" : accName(l.accId), mode === "party" || mode === "cross" ? "" : p, l.memo].filter(Boolean).join("　");
+      return `<tr class="dt" data-vid="${esc(l.v.id)}"><td colspan="${span}"><div><span>${parseInt(l.v.date.slice(5, 7), 10)}/${parseInt(l.v.date.slice(8, 10), 10)}</span><span>${esc(hk(what))}</span><span>${l.scope ? SCOPE_NAME[l.scope] : ""}</span><span class="num">${sg(l.amt)}</span></div></td></tr>`;
+    }).join("");
+  }
+  const opener = (key, label, cls = "") => `<td class="${cls}"><button type="button" class="opn" data-open="${esc(key)}" aria-expanded="${openSet().has(key)}"><i>${openSet().has(key) ? "▾ " : "▸ "}</i>${esc(hk(label))}</button></td>`;
+  function subHead(mode, scopeText) {
+    const months = [...new Set(subData.month.map((g) => g.id))];
+    const c = sortOf(mode);
+    const label = { name: mode === "account" || mode === "field" ? "番号" : mode === "month" ? "月" : "名前", n: "件数", all: "全体", biz: "事業", life: "生活", total: "合計" }[c.key];
+    return `<div class="subhead">${MODE_NAME[mode]}の小計　${months.length ? months[0] + "月度" + (months.length > 1 ? "〜" + months[months.length - 1] + "月度" : "") : ""}${scopeText}　並び：${label}${c.dir > 0 ? "（小さい順）" : "（大きい順）"}</div>`;
   }
   function subHtml(s, mode, ledgerMode) {
     if (!s.total.n) return `<p class="note" style="margin:12px 16px">${ledgerMode ? "小計にする行がありません。" : "費用の行がありません。科目を選ぶと、その科目を集計します。"}</p>`;
-    const acc = (id) => (state.accountsById[id] || {}).name || "？";
-    const name = {
-      month: (id) => id + "月度", account: acc,
-      field: (id) => hk((state.fieldsById[id] || {}).name || "（分野なし）"),
-      party: (id) => hk((state.partiesById[id] || {}).name || "（取引先なし）")
-    };
-    const cell = (h, cls = "") => `<div class="${cls}">${h}</div>`;
-    const sg = (v) => (v < 0 ? "−" + yen(-v) : yen(v));
     let notes = ledgerMode ? "" : "科目を選んでいないので、費用だけを集計しています。";
     if (s.mixed) notes += "収益・負債と費用・資産が混ざっています。合計は単純に足した数字なので、科目ごとに見てください。";
-    let cols, head, body, tot, tools = "";
-    if (mode === "cross") {
-      const sc = s.scopes.includes(L.scope) ? L.scope : s.scopes[0];
-      if (s.scopes.length > 1) tools = `<div class="seg" style="margin:10px 16px 0">${s.scopes.map((k) => `<button type="button" data-scope="${k}" class="${k === sc ? "on" : ""}">${SCOPE_NAME[k]}</button>`).join("")}</div>`;
-      const has = (g) => Object.values(g.by).some((c) => c[sc]);
-      const accs = s.account.filter(has), parties = s.party.filter(has).sort((a, b) => b[sc] - a[sc]);
-      if (!accs.length) return tools + `<p class="note" style="margin:12px 16px">${SCOPE_NAME[sc]}の行はありません。</p>`;
-      cols = `180px repeat(${accs.length}, 120px) 120px`;
-      head = cell("取引先") + accs.map((a) => cell(esc(acc(a.id)), "r")).join("") + cell(`合計（${SCOPE_NAME[sc]}）`, "r");
-      body = parties.map((p) => `<div class="lgr">${cell(esc(name.party(p.id)))}${accs.map((a) => cell(sg((p.by[a.id] || {})[sc] || 0), "r num")).join("")}${cell(sg(p[sc]), "r num b")}</div>`).join("");
-      tot = cell("合計") + accs.map((a) => cell(sg(a[sc]), "r num")).join("") + cell(sg(s.total[sc]), "r num");
+    const cross = mode === "cross";
+    const btn = (a, t) => `<button type="button" class="sub small" data-all="${a}">${t}</button>`;
+    let tools = "", head, body, tot, sc = "";
+    if (cross) {
+      sc = s.scopes.includes(L.scope) ? L.scope : s.scopes[0];
+      if (s.scopes.length > 1) tools = `<div class="seg">${s.scopes.map((k) => `<button type="button" data-scope="${k}" class="${k === sc ? "on" : ""}">${SCOPE_NAME[k]}</button>`).join("")}</div>`;
+      tools += btn("0", "すべて閉じる") + btn("1", "科目まで開く") + btn("2", "明細まで開く");
+    } else tools = btn("1", "すべて開く") + btn("0", "すべて閉じる");
+    tools = `<div class="subtools no-print">${tools}<span class="spacer"></span><button type="button" class="sub small" data-print="1">小計を印刷</button></div>`;
+    const note = notes ? `<p class="note" style="margin:8px 16px 0">${notes}</p>` : "";
+    if (cross) {
+      const inScope = (l) => sc === "all" || l.scope === sc;
+      const sumOf = (ls) => ls.reduce((t, l) => t + l.amt, 0);
+      const parties = s.party.map((g) => { const ls = g.lines.filter(inScope); return { id: g.id, lines: ls, n: ls.length, total: sumOf(ls) }; }).filter((g) => g.n);
+      if (!parties.length) return tools + `<p class="note" style="margin:12px 16px">${SCOPE_NAME[sc]}の行はありません。</p>`;
+      head = th(mode, "name", "取引先") + th(mode, "n", "件数", "r") + th(mode, "total", `合計（${SCOPE_NAME[sc]}）`, "r");
+      body = sorted(parties, mode, (g, k) => g[k]).map((p) => {
+        const key = "cross|" + p.id;
+        let h = `<tr class="grp">${opener(key, nameOf.party(p.id))}<td class="r num">${p.n}</td><td class="r num b">${sg(p.total)}</td></tr>`;
+        if (!openSet().has(key)) return h;
+        s.account.forEach((a) => {
+          const ls = p.lines.filter((l) => l.accId === a.id);
+          if (!ls.length) return;
+          const k2 = key + "|" + a.id;
+          h += `<tr class="acc">${opener(k2, accName(a.id), "ind")}<td class="r num">${ls.length}</td><td class="r num">${sg(sumOf(ls))}</td></tr>`;
+          if (openSet().has(k2)) h += detail(ls, mode, 3);
+        });
+        return h;
+      }).join("");
+      const all = parties.reduce((t, p) => t + p.total, 0), n = parties.reduce((t, p) => t + p.n, 0);
+      tot = `<td>合計</td><td class="r num">${n}</td><td class="r num">${sg(all)}</td>`;
     } else {
       const pctOn = (mode === "account" || mode === "field") && !s.mixed && s.scopes[0] === "all" && s.total.all > 0;
-      const pct = (v) => (pctOn ? cell(Math.round(v / s.total.all * 100) + "%", "r num") : "");
-      const money = (g) => s.scopes.map((k) => cell(sg(g[k]), "r num")).join("");
-      cols = `190px 70px repeat(${s.scopes.length}, 120px)${pctOn ? " 70px" : ""}`;
-      head = cell({ month: "月度", party: "取引先", account: "科目", field: "分野" }[mode]) + cell("件数", "r") + s.scopes.map((k) => cell(SCOPE_NAME[k], "r")).join("") + (pctOn ? cell("割合", "r") : "");
-      body = s[mode].map((g) => `<div class="lgr">${cell(esc(name[mode](g.id)))}${cell(g.n, "r num")}${money(g)}${pct(g.all)}</div>`).join("");
-      tot = cell("合計") + cell(s.total.n, "r num") + money(s.total) + pct(s.total.all);
+      const span = 2 + s.scopes.length + (pctOn ? 1 : 0);
+      const pct = (v) => (pctOn ? `<td class="r num">${Math.round(v / s.total.all * 100)}%</td>` : "");
+      const money = (g) => s.scopes.map((k) => `<td class="r num">${sg(g[k])}</td>`).join("");
+      head = th(mode, "name", { month: "月度", party: "取引先", account: "科目", field: "分野" }[mode]) + th(mode, "n", "件数", "r") + s.scopes.map((k) => th(mode, k, SCOPE_NAME[k], "r")).join("") + (pctOn ? th(mode, "pct", "割合", "r") : "");
+      body = sorted(s[mode], mode, (g, k) => g[k === "pct" ? "all" : k]).map((g) => {
+        const key = mode + "|" + g.id;
+        return `<tr class="grp">${opener(key, nameOf[mode](g.id))}<td class="r num">${g.n}</td>${money(g)}${pct(g.all)}</tr>` + (openSet().has(key) ? detail(g.lines, mode, span) : "");
+      }).join("");
+      tot = `<td>合計</td><td class="r num">${s.total.n}</td>${money(s.total)}${pct(s.total.all)}`;
     }
-    return `${tools}${notes ? `<p class="note" style="margin:10px 16px 0">${notes}</p>` : ""}<div class="lgsubwrap"><div class="lgsub" style="--cols:${cols}"><div class="lgr lgh">${head}</div>${body}<div class="lgr tot">${tot}</div></div></div>`;
+    return `${tools}${note}${subHead(mode, cross ? "　区分：" + SCOPE_NAME[sc] : "")}<div class="lgsubwrap"><table class="subt${cross ? " cross" : ""}"><thead><tr>${head}</tr></thead><tbody>${body}<tr class="tot">${tot}</tr></tbody></table></div>`;
   }
+  // 開く段の数。0＝閉じる、1＝1段、2＝科目×取引先の明細まで
+  function openAll(level) {
+    const set = openSet(), mode = L.mode;
+    [...set].forEach((k) => { if (k.startsWith(mode + "|")) set.delete(k); });
+    if (level) subData[mode === "cross" ? "party" : mode].forEach((g) => {
+      set.add(mode + "|" + g.id);
+      if (level > 1) Object.keys(g.by).forEach((a) => set.add(mode + "|" + g.id + "|" + a));
+    });
+    drawSub();
+  }
+  function printSub() {
+    // A4縦1枚はおよそ45行
+    const pages = Math.ceil(($("lg-subtotal").querySelectorAll(".subt tr").length + 3) / 45);
+    if (pages >= 5 && !window.confirm(`印刷すると、およそ${pages}枚になります。印刷しますか？`)) return;
+    document.body.classList.add("lg-only-sub");
+    window.addEventListener("afterprint", () => document.body.classList.remove("lg-only-sub"), { once: true });
+    window.print();
+  }
+  $("lg-subtotal").addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (b) {
+      const d = b.dataset;
+      if (d.scope) L.scope = d.scope;
+      else if (d.sort) {
+        const c = sortOf(L.mode);
+        L.sort[L.mode] = { key: d.sort, dir: c.key === d.sort ? -c.dir : d.sort === "name" ? 1 : -1 };
+      } else if (d.open) { const set = openSet(); if (!set.delete(d.open)) set.add(d.open); }
+      else if (d.all) return openAll(+d.all);
+      else if (d.print) return printSub();
+      return drawSub();
+    }
+    const tr = e.target.closest("tr.dt");
+    const v = tr && all.find((x) => x.id === tr.dataset.vid);
+    if (v) openEdit(v, () => { const y = window.scrollY; renderLedger().then(() => window.scrollTo(0, y)); });
+  });
 
   // --- 結果の一覧の折りたたみ（端末ごとに覚える） ---
   const FOLD = "lg-fold";

@@ -1,6 +1,6 @@
 // 印刷の整備（I6d）：どの画面でも、ブラウザの「印刷」（Ctrl+P）でA4にきれいに出す
-import { $ } from "./util.js?v=0.2I60";
-import { state } from "./state.js?v=0.2I60";
+import { $ } from "./util.js?v=0.2I61";
+import { state } from "./state.js?v=0.2I61";
 
 const TAB = { entry: "記帳", trial: "試算表", bs: "B/S（貸借対照表）", pl: "P/L（損益計算書）", cf: "C/F（キャッシュフロー）", annual: "年間の表", breakdown: "貸借内訳", ledger: "元帳・検索", monthend: "月末", settings: "設定" };
 let selOnly = false;
@@ -22,6 +22,8 @@ function head() {
 function ledgerTable() {
   const grid = $("lg-grid");
   if (!grid) return;
+  // 一覧を折りたたんでいるとき・小計だけを印刷するときは、一覧の表を作らない
+  if (document.body.classList.contains("lg-only-sub") || document.querySelector("#lg-result.lgfold")) return;
   const cells = (r) => [...r.children].map((c) => {
     const m = /span(\d)/.exec(c.className);
     return `<td class="${c.className.replace(/\bspan\d\b/g, "").trim()}"${m ? ` colspan="${m[1]}"` : ""}>${c.innerHTML}</td>`;

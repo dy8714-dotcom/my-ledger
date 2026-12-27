@@ -1,14 +1,14 @@
 // 年次決算：年ごとの控え（yearly/{YYYY}）・按分の確認・本帳簿の年の確定（taxYears/{YYYY）・読み込みの絞り込み
-import { state, col, loadEverything, loadYearly, loadAssets, loadClosings, isClosed } from "./state.js?v=0.2I60";
-import { $, esc, yen, showError } from "./util.js?v=0.2I60";
-import { ledgerTotals } from "./gensen.js?v=0.2I60";
-import { openGensen } from "./salary.js?v=0.2I60";
+import { state, col, loadEverything, loadYearly, loadAssets, loadClosings, isClosed } from "./state.js?v=0.2I61";
+import { $, esc, yen, showError } from "./util.js?v=0.2I61";
+import { ledgerTotals } from "./gensen.js?v=0.2I61";
+import { openGensen } from "./salary.js?v=0.2I61";
 import { doc, getDoc, setDoc, deleteDoc, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { buildYearly, checkYearly, confirmRecord, diffRecord, yearOf } from "./yearlycore.js?v=0.2I60";
-import { computeYear, openingFor } from "./honchocore.js?v=0.2I60";
-import { loadHoncho } from "./honcho.js?v=0.2I60";
-import { allocStatus } from "./alloc.js?v=0.2I60";
-import { makeCopy } from "./backup.js?v=0.2I60";
+import { buildYearly, checkYearly, confirmRecord, diffRecord, yearOf } from "./yearlycore.js?v=0.2I61";
+import { computeYear, openingFor } from "./honchocore.js?v=0.2I61";
+import { loadHoncho } from "./honcho.js?v=0.2I61";
+import { allocStatus } from "./alloc.js?v=0.2I61";
+import { makeCopy } from "./backup.js?v=0.2I61";
 
 const FIRST = 2026;
 // ①の「確認済み」。数字は変えず、meta/yearAlloc に目印だけ残す

@@ -715,3 +715,34 @@ td.mg { vertical-align: middle; background: inherit; border-left: 1px solid #e3e
 .lgtop { position: fixed; right: 16px; bottom: 18px; z-index: 5; box-shadow: 0 2px 8px rgba(0,0,0,.18); }
 @media print { .lgtop, #lg-toggle { display: none !important; } }
 .lgtop { background: #fff; }
+
+/* ===== 小計の表 ===== */
+.subtools { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 16px 0; }
+.subtools .spacer { flex: 1; }
+.subhead { display: none; }
+table.subt { margin: 8px 16px 14px; border-collapse: collapse; font-size: 13px; min-width: min(640px, calc(100% - 32px)); }
+table.subt.cross { min-width: min(520px, calc(100% - 32px)); }
+.subt th, .subt td { padding: 5px 8px; border-bottom: 1px solid #e3e0d8; text-align: left; vertical-align: middle; }
+.subt th { background: #f5f2ea; white-space: nowrap; }
+.subt .r { text-align: right; white-space: nowrap; }
+.subt td.b { font-weight: bold; }
+.subt td.ind { padding-left: 24px; }
+.subt button.sth, .subt button.opn { font: inherit; background: none; border: none; padding: 0; margin: 0; cursor: pointer; color: inherit; text-align: inherit; }
+.subt button.sth { font-weight: bold; }
+.subt button.opn i { font-style: normal; color: #6b7280; }
+.subt tr.tot td { font-weight: bold; background: #f5f2ea; border-top: 2px solid #8a8577; }
+.subt tr.dt { cursor: pointer; }
+.subt tr.dt:hover td { background: #f3f7fd; }
+.subt tr.dt td { padding: 3px 8px 3px 30px; font-size: 12px; }
+.subt tr.dt div { display: grid; grid-template-columns: 40px minmax(0, 1fr) 34px 80px; gap: 8px; }
+.subt tr.dt .num { text-align: right; }
+@media print {
+  .subhead { display: block; font-weight: bold; font-size: 12px; margin: 0 0 4px; }
+  table.subt, table.subt.cross { width: 100%; min-width: 0; margin: 0; font-size: 10.5px; color: #000; }
+  .subt th, .subt td { padding: 2px 5px; border-bottom: 1px solid #999; }
+  .subt th, .subt tr.tot td { background: #eee; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .subt tr { break-inside: avoid; }
+  .subt tr.dt td { font-size: 9.5px; padding: 1px 5px 1px 24px; border-bottom: 1px dotted #bbb; }
+  .subt button.opn i { display: none; }
+  #lg-result.lgfold > .panel-head, body.lg-only-sub #lg-result > .panel-head, body.lg-only-sub #lg-result .lgscroll, body.lg-only-sub #lg-bulk, #lg-result.lgfold #lg-ptable, body.lg-only-sub #lg-ptable { display: none !important; }
+}
