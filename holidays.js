@@ -61,10 +61,10 @@ export function holidayName(date) {
   return holidaysOf(y)[date] || "";
 }
 
-// 年末年始（12/29〜1/3）は、銀行が休みなので、休みとして数える
+// 銀行の年末年始の休みは12/31〜1/3（銀行法施行令）。12/29・30は営業日
 export function isYearEnd(date) {
   const m = parseInt(date.slice(5, 7), 10), d = parseInt(date.slice(8, 10), 10);
-  return (m === 12 && d >= 29) || (m === 1 && d <= 3);
+  return (m === 12 && d >= 31) || (m === 1 && d <= 3);
 }
 
 // 休みの理由（平日なら空）

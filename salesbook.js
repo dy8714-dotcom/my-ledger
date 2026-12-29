@@ -1,12 +1,12 @@
 // 売上帳簿（手順I11j）：売上の記帳（売掛金・前受金・小口現金の自動振り分け）／売掛金の入金／前受金の精算／取引先ごとの設定
-import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I61";
-import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I61";
-import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I61";
+import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I62";
+import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I62";
+import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I62";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { partyBalancesAuto, partyBalances } from "./settle.js?v=0.2I61";
-import { shiftBusiness } from "./holidays.js?v=0.2I61";
-import { askClosedConfirm } from "./monthend.js?v=0.2I61";
-import { previewTableHtml } from "./entry.js?v=0.2I61";
+import { partyBalancesAuto, partyBalances } from "./settle.js?v=0.2I62";
+import { shiftBusiness, holidayName, isYearEnd } from "./holidays.js?v=0.2I62";
+import { askClosedConfirm } from "./monthend.js?v=0.2I62";
+import { previewTableHtml } from "./entry.js?v=0.2I62";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 const fmtMD = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8, 10), 10)}`;
@@ -55,7 +55,7 @@ let SET = null; // { items:[{partyId, closeDow, payType, payN, bankNo, cash}], s
 const DOW_NAME = WD;
 export const DEFAULT_RULES = [
   { re: /uber|ウーバー|ｳｰﾊﾞｰ/i, rule: { closeDow: 0, payType: "days", payN: 2, bankNo: 11, cash: true } },
-  { re: /rocket|ロケット|ﾛｹｯﾄ/i, rule: { closeDow: 2, payType: "bizdays", payN: 3, bankNo: 11, cash: false } }
+  { re: /rocket|ロケット|ﾛｹｯﾄ/i, rule: { closeDow: 2, payType: "week", payN: 3, bankNo: 11, cash: false } }
 ];
 export function defaultSettings() {
   const items = [];
@@ -70,6 +70,8 @@ export async function loadSalesSettings(force) {
   try {
     const snap = await getDoc(doc(col("meta"), "salesSettings"));
     SET = snap.exists() ? { items: [], skipKeys: [], ...snap.data() } : null;
+    // Rocket Now の前の初期設定（火曜締め・3営業日後）は、正しい決まり（金曜、祝日があれば翌週月曜）に読み替える
+    if (SET) SET.items = SET.items.map((it) => (it.closeDow === 2 && it.payType === "bizdays" && it.payN === 3 && DEFAULT_RULES[1].re.test((state.partiesById[it.partyId] || {}).name || "") ? { ...it, payType: "week" } : it));
   } catch (err) { console.error("[売上帳簿の設定]", err); SET = null; }
   return SET || { items: [], skipKeys: [], _none: true };
 }
@@ -85,7 +87,15 @@ export function latestClose(item, today) {
   return today;
 }
 // 入金日：締め日から payN日後（days）／payN営業日後（bizdays）。休みなら次の営業日
+// week：締め日の payN 日後（火曜締めなら金曜）。締めの翌日〜その日に祝日・年末年始があれば、翌週の月曜（休みなら次の営業日）
 export function payDateOf(item, close) {
+  if (item.payType === "week") {
+    for (let i = 1; i <= (item.payN || 0); i++) {
+      const d = addDays(close, i);
+      if (holidayName(d) || isYearEnd(d)) return shiftBusiness(addDays(close, (item.payN || 0) + 3), "next");
+    }
+    return shiftBusiness(addDays(close, item.payN || 0), "next");
+  }
   if (item.payType === "bizdays") {
     let d = close;
     for (let i = 0; i < (item.payN || 0); i++) d = shiftBusiness(addDays(d, 1), "next");
@@ -109,6 +119,23 @@ export function balancesByParty(list, no, date) {
 }
 export function balanceOf(list, no, partyId, date) {
   return balancesByParty(list, no, date)[partyId] || 0;
+}
+// 売掛金を「締めた分（前の週まで・入金待ち）」と「今週の分」に分ける。今週＝date より前の締め日の翌日〜date
+export function splitAR(list, item, date) {
+  const prevClose = latestClose(item, addDays(date, -1));
+  let curClose = date;
+  for (let i = 0; i < 7 && dowOf(curClose) !== item.closeDow; i++) curClose = addDays(curClose, 1);
+  const ar = accByNo(20);
+  const banks = new Set(state.accounts.filter((a) => a.category === "現金・預金" && a.no !== 1).map((a) => a.id));
+  let inWeek = 0;
+  list.forEach((v) => {
+    if (v.deleted || v.partyId !== item.partyId || !(v.date > prevClose && v.date <= date)) return;
+    if (v.payKey || (v.lines || []).some((l) => l.side === "debit" && banks.has(l.accId))) return; // 入金の仕訳は、締めた分の回収
+    (v.lines || []).forEach((l) => { if (ar && l.accId === ar.id) inWeek += (l.side === "debit" ? 1 : -1) * (l.amount || 0); });
+  });
+  const total = balanceOf(list, 20, item.partyId, date);
+  const current = Math.max(0, Math.min(inWeek, total));
+  return { total, current, closed: total - current, prevClose, curClose };
 }
 // 科目全体の残高（試算表と同じ：取引先が付いていない分も含む）
 export function totalBalance(list, no, date) {
@@ -327,17 +354,28 @@ async function renderSale(body) {
     allList = list;
     const pid = q("sb-party").value, date = q("sb-date").value || today;
     const arBy = balancesByParty(list, 20, date), prBy = balancesByParty(list, 39, date);
-    bal = { ar: arBy[pid] || 0, prepaid: prBy[pid] || 0 };
+    bal = { ar: splitAR(list, itemOf(), date).current, prepaid: prBy[pid] || 0 }; // 現金で回収するのは今週の分だけ。前受金は週をまたいで持ち越す
     const known = SET.items.map((i) => i.partyId);
     const rest = (by, no) => totalBalance(list, no, date) - known.reduce((x, k) => x + (by[k] || 0), 0);
     const arRest = rest(arBy, 20), prRest = rest(prBy, 39);
-    const row = (label, ar, pr, st, sel) => `<tr${sel ? ' class="sel"' : ""}><td>${label}</td><td class="amt num">${yen(ar)}</td><td class="amt num">${yen(pr)}</td><td class="amt num">${st ? yen(st.month) : ""}</td><td class="amt num">${st ? yen(st.year) : ""}</td></tr>`;
+    const splits = SET.items.map((it) => splitAR(list, it, date));
+    const sumOf = (k) => splits.reduce((x, s) => x + s[k], 0);
+    const sm = (d) => `<div class="note">${d}</div>`;
+    const row = (label, closed, ar, pr, st, sel) => `<tr${sel ? ' class="sel"' : ""}><td>${label}</td><td class="amt num">${closed}</td><td class="amt num">${ar}</td><td class="amt num">${yen(pr)}</td><td class="amt num">${st ? yen(st.month) : ""}</td><td class="amt num">${st ? yen(st.year) : ""}</td></tr>`;
     const tot = salesTotals(list, "", date);
-    q("sb-bal").innerHTML = `<table class="tbl" style="min-width:0"><thead><tr><th>${esc(fmtMD(date))} 時点</th><th class="amt">売掛金</th><th class="amt">前受金</th><th class="amt">今月（${esc(monthOf(date))}月度）の売上</th><th class="amt">今年（${esc(date.slice(0, 4))}年）の売上</th></tr></thead><tbody>
-      ${SET.items.map((it) => row(esc(partyName(it.partyId)), arBy[it.partyId] || 0, prBy[it.partyId] || 0, salesTotals(list, it.partyId, date), it.partyId === pid)).join("")}
-      ${arRest || prRest ? row(`<span class="note">取引先なし・その他</span>`, arRest, prRest, null, false) : ""}
-      <tr class="sum"><td><strong>合計</strong></td><td class="amt num"><strong>${yen(totalBalance(list, 20, date))}</strong></td><td class="amt num"><strong>${yen(totalBalance(list, 39, date))}</strong></td><td class="amt num"><strong>${yen(tot.month)}</strong></td><td class="amt num"><strong>${yen(tot.year)}</strong></td></tr></tbody></table>
+    q("sb-bal").innerHTML = `<table class="tbl" style="min-width:0"><thead><tr><th>${esc(fmtMD(date))} 時点</th><th class="amt">締めた分の売掛金<br>（入金待ち）</th><th class="amt">今週の売掛金</th><th class="amt">前受金</th><th class="amt">今月（${esc(monthOf(date))}月度）の売上</th><th class="amt">今年（${esc(date.slice(0, 4))}年）の売上</th></tr></thead><tbody>
+      ${SET.items.map((it, i) => {
+        const s = splits[i];
+        const key = `${it.partyId}:${s.prevClose}`;
+        const canPay = s.closed > 0 && s.prevClose === latestClose(it, today) && !list.some((v) => !v.deleted && v.payKey === key);
+        const closedCell = yen(s.closed) + (s.closed ? sm(`〜${fmtMD(s.prevClose)}締め／入金 ${fmtMD(payDateOf(it, s.prevClose))}（${WD[dowOf(payDateOf(it, s.prevClose))]}）`) : "") + (canPay ? `<button type="button" class="sub small" data-pay="${esc(key)}">入金を記帳</button>` : "");
+        const curCell = yen(s.current) + sm(`${fmtMD(addDays(s.prevClose, 1))}〜${fmtMD(s.curClose)}／入金 ${fmtMD(payDateOf(it, s.curClose))}（${WD[dowOf(payDateOf(it, s.curClose))]}）`);
+        return row(esc(partyName(it.partyId)), closedCell, curCell, prBy[it.partyId] || 0, salesTotals(list, it.partyId, date), it.partyId === pid);
+      }).join("")}
+      ${arRest || prRest ? row(`<span class="note">取引先なし・その他</span>`, yen(arRest), "", prRest, null, false) : ""}
+      <tr class="sum"><td><strong>合計</strong></td><td class="amt num"><strong>${yen(sumOf("closed") + arRest)}</strong></td><td class="amt num"><strong>${yen(sumOf("current"))}</strong></td><td class="amt num"><strong>${yen(totalBalance(list, 39, date))}</strong></td><td class="amt num"><strong>${yen(tot.month)}</strong></td><td class="amt num"><strong>${yen(tot.year)}</strong></td></tr></tbody></table>
       ${arRest || prRest ? `<p class="note">「取引先なし・その他」は、取引先が付いていない（または別の取引先の）残高です。試算表の合計と合わせてあります。<button type="button" class="sub" id="sb-setup">取引先ごとの残高をそろえる</button>（基準月末の内訳を、ここで登録できます）</p>` : ""}`;
+    q("sb-bal").querySelectorAll("button[data-pay]").forEach((b) => b.addEventListener("click", () => { presetSalesPay(b.dataset.pay); renderSales(); }));
     if (q("sb-setup")) q("sb-setup").addEventListener("click", () => openSetup(list, () => renderSales()));
     recompute();
   }
@@ -546,7 +584,7 @@ async function renderSet(body) {
     <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>取引先</th><th>締めの曜日</th><th>入金は締めから</th><th>入金先の口座</th><th>現金の受け取り</th><th></th></tr></thead><tbody>
     ${items.map((it, i) => `<tr data-i="${i}"><td>${esc(partyName(it.partyId))}</td>
       <td><select data-f="dow">${DOW_NAME.map((n, d) => `<option value="${d}"${d === it.closeDow ? " selected" : ""}>${n}曜日</option>`).join("")}</select></td>
-      <td><input type="text" inputmode="numeric" data-f="n" class="amt" style="width:56px" value="${it.payN}"> <select data-f="type"><option value="days"${it.payType === "days" ? " selected" : ""}>日後</option><option value="bizdays"${it.payType === "bizdays" ? " selected" : ""}>営業日後</option></select></td>
+      <td><input type="text" inputmode="numeric" data-f="n" class="amt" style="width:56px" value="${it.payN}"> <select data-f="type"><option value="days"${it.payType === "days" ? " selected" : ""}>日後</option><option value="bizdays"${it.payType === "bizdays" ? " selected" : ""}>営業日後</option><option value="week"${it.payType === "week" ? " selected" : ""}>日後（祝日があれば翌週月曜）</option></select></td>
       <td><select data-f="bank">${bankOptions(it.bankNo || 11)}</select></td>
       <td><select data-f="cash"><option value="1"${it.cash !== false ? " selected" : ""}>ある</option><option value="0"${it.cash === false ? " selected" : ""}>ない（すべて売掛金）</option></select></td>
       <td><button type="button" class="sub" data-f="del">外す</button></td></tr>`).join("") || `<tr><td colspan="6" class="empty">まだありません</td></tr>`}

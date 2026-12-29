@@ -1,30 +1,30 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I61";
-import { downloadFullBackup } from "./backup.js?v=0.2I61";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I61";
-import { printSelectedOnly } from "./print.js?v=0.2I61";
-import { renderSideBal } from "./sidebal.js?v=0.2I61";
-import { renderSideBud } from "./sidebud.js?v=0.2I61";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I61";
-import { savePatterns } from "./patsettings.js?v=0.2I61";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I61";
-import { sameAsLast } from "./inputhist.js?v=0.2I61";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I61";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I62";
+import { downloadFullBackup } from "./backup.js?v=0.2I62";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I62";
+import { printSelectedOnly } from "./print.js?v=0.2I62";
+import { renderSideBal } from "./sidebal.js?v=0.2I62";
+import { renderSideBud } from "./sidebud.js?v=0.2I62";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I62";
+import { savePatterns } from "./patsettings.js?v=0.2I62";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I62";
+import { sameAsLast } from "./inputhist.js?v=0.2I62";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I62";
 export const SAME_REASONS = [["alloc", "家事按分（生活で払った費用の事業分を、経費にする）"], ["allocback", "按分のやり直し・戻し"], ["bizlife", "事業と生活の付け替え"], ["asset", "固定資産の事業への用途変更"], ["taxoff", "税の充当（還付金・過誤納金を納付に充てる）"], ["taxrate", "税率の付け替え（8%・10%の訂正）"], ["cancel", "返品・値引き・取消"], ["party", "分野・取引先の付け替え"], ["yearend", "期末の調整（事業割合の改定など）"], ["other", "その他（自分で理由を書く。書かなくても登録できます）"]];
-import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I61";
-import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I61";
-import { renderRecBanner } from "./recurring.js?v=0.2I61";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I61";
-import { askClosedConfirm } from "./monthend.js?v=0.2I61";
-import { isClosed } from "./state.js?v=0.2I61";
+import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I62";
+import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I62";
+import { renderRecBanner } from "./recurring.js?v=0.2I62";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I62";
+import { askClosedConfirm } from "./monthend.js?v=0.2I62";
+import { isClosed } from "./state.js?v=0.2I62";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I61";
-import { candidates, relevantNos } from "./settle.js?v=0.2I61";
-import { createCombo } from "./combo.js?v=0.2I61";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I61";
+  from "./util.js?v=0.2I62";
+import { candidates, relevantNos } from "./settle.js?v=0.2I62";
+import { createCombo } from "./combo.js?v=0.2I62";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I62";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I61";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I62";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
@@ -1814,11 +1814,13 @@ function voucherRows(vo, alt, check) {
   // 複合仕訳：行ごとにメモが違うときは、科目の下にその行のメモを出す。全部同じ（または1つだけ）なら、摘要の列に最初の行で1回だけ出す
   const memos = [...new Set(vo.lines.map((l) => (l.memo || "").trim()).filter(Boolean))];
   const perLine = multi && memos.length > 1;
-  const memoCell = (i) => (perLine ? "" : multi ? (i === 0 ? memos.join(" ／ ") : "") : [...new Set([debits[i] && debits[i].memo, credits[i] && credits[i].memo].filter(Boolean))].join(" ／ "));
+  // 売上の仕訳は、行ごとのメモが違っても「売上M/D」を摘要の欄に出す
+  const saleMemo = perLine ? memos.find((m) => /^売上\d{1,2}\/\d{1,2}$/.test(m)) || "" : "";
+  const memoCell = (i) => (perLine ? (i === 0 ? saleMemo : "") : multi ? (i === 0 ? memos.join(" ／ ") : "") : [...new Set([debits[i] && debits[i].memo, credits[i] && credits[i].memo].filter(Boolean))].join(" ／ "));
   const chipOf = (l) => {
     const a = l && state.accountsById[l.accId];
     const tag = a && (mixed || vo.kind === "alloc") && ["expense", "revenue"].includes(a.kind) ? (l.biz === "biz" ? ' <span class="chip biz">事業</span>' : ' <span class="chip life">生活</span>') : "";
-    return a ? accChip(a) + (multi ? ` <span class="num muted">${yen(l.amount)}</span>` : "") + tag + (perLine && (l.memo || "").trim() ? `<span class="lm">${esc(hk(l.memo.trim()))}</span>` : "") : "";
+    return a ? accChip(a) + (multi ? ` <span class="num muted">${yen(l.amount)}</span>` : "") + tag + (perLine && (l.memo || "").trim() && (l.memo || "").trim() !== saleMemo ? `<span class="lm">${esc(hk(l.memo.trim()))}</span>` : "") : "";
   };
   const fd = state.fieldsById[vo.fieldId];
   let html = "";

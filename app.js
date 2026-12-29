@@ -1,28 +1,28 @@
 // マイ帳簿サイト（ログインと、メニューの切り替え）
 import { GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
-import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I61";
-import { $, esc, showError } from "./util.js?v=0.2I61";
-import { renderSettings } from "./settings.js?v=0.2I61";
-import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I61";
-import { renderSales } from "./salesbook.js?v=0.2I61";
-import { renderTrial } from "./trial.js?v=0.2I61";
-import { renderLedger } from "./ledger.js?v=0.2I61";
-import { renderBS, renderPL } from "./statements.js?v=0.2I61";
-import { renderCF } from "./cashflow.js?v=0.2I61";
-import { renderAnnual } from "./annual.js?v=0.2I61";
-import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I61";
-import { renderMonthEnd } from "./monthend.js?v=0.2I61";
-import { renderSalary } from "./salary.js?v=0.2I61";
-import { renderHoncho } from "./honcho.js?v=0.2I61";
-import { renderYearly } from "./yearly.js?v=0.2I61";
-import { openLinks } from "./links.js?v=0.2I61";
-import { renderGraph } from "./graph.js?v=0.2I61";
-import { renderPayments } from "./payments.js?v=0.2I61";
-import { renderWeek } from "./week.js?v=0.2I61";
-import { renderBudget } from "./budget.js?v=0.2I61";
-import { renderBackupBanner } from "./backup.js?v=0.2I61";
-import "./print.js?v=0.2I61";
+import { auth, state, loadAll, loadVouchers } from "./state.js?v=0.2I62";
+import { $, esc, showError } from "./util.js?v=0.2I62";
+import { renderSettings } from "./settings.js?v=0.2I62";
+import { renderEntry, holdEntryForm } from "./entry.js?v=0.2I62";
+import { renderSales } from "./salesbook.js?v=0.2I62";
+import { renderTrial } from "./trial.js?v=0.2I62";
+import { renderLedger } from "./ledger.js?v=0.2I62";
+import { renderBS, renderPL } from "./statements.js?v=0.2I62";
+import { renderCF } from "./cashflow.js?v=0.2I62";
+import { renderAnnual } from "./annual.js?v=0.2I62";
+import { renderBreakdown, refreshHeaderCheck } from "./breakdown.js?v=0.2I62";
+import { renderMonthEnd } from "./monthend.js?v=0.2I62";
+import { renderSalary } from "./salary.js?v=0.2I62";
+import { renderHoncho } from "./honcho.js?v=0.2I62";
+import { renderYearly } from "./yearly.js?v=0.2I62";
+import { openLinks } from "./links.js?v=0.2I62";
+import { renderGraph } from "./graph.js?v=0.2I62";
+import { renderPayments } from "./payments.js?v=0.2I62";
+import { renderWeek } from "./week.js?v=0.2I62";
+import { renderBudget } from "./budget.js?v=0.2I62";
+import { renderBackupBanner } from "./backup.js?v=0.2I62";
+import "./print.js?v=0.2I62";
 
 $("btn-login").addEventListener("click", async () => {
   showError("");
