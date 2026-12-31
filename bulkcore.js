@@ -20,7 +20,7 @@ export function applyEdits(v, edits, accountsById, isClosedFn) {
   }
   if (edits.accFrom && edits.accTo) {
     out.lines.forEach((l) => {
-      if (l.side === edits.accFrom.side && l.accId === edits.accFrom.accId && l.accId !== edits.accTo) { l.accId = edits.accTo; changed.add("科目"); }
+      if (l.side === edits.accFrom.side && l.accId === edits.accFrom.accId && l.accId !== edits.accTo) { l.accId = edits.accTo; delete l.sub; changed.add("科目"); }
     });
   }
   if (edits.partyId && edits.partyId !== v.partyId) { out.partyId = edits.partyId; changed.add("取引先"); }

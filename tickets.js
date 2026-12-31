@@ -1,6 +1,6 @@
 // 商品券の台帳（手順I12a）：券の台帳 tickets、記帳との連動（line.ticket）、月末の内訳の自動計算
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I63";
-import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I63";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I66";
+import { $, esc, yen, openModal, closeModal, showError } from "./util.js?v=0.2I66";
 import { setDoc, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
@@ -57,6 +57,15 @@ export function prefillRows(list, month, snaps = state.snapshots || []) {
     cur.qty += o.qty || 0; map.set(k, cur);
   });
   const { out, unspec } = ticketDeltas(list, idxOf(basis), idxOf(month));
+  // 基準の月のうち、内訳を保存した後の券つきの記帳も足す（保存した時点の増減は seen に控えてある）
+  const seen = (base.find((o) => o.seen) || {}).seen;
+  if (seen) {
+    const now = ticketDeltas(list, idxOf(basis) - 1, idxOf(basis)).out;
+    new Set([...Object.keys(now), ...Object.keys(seen)]).forEach((id) => {
+      const d = (now[id] || 0) - (seen[id] || 0);
+      if (d) out[id] = (out[id] || 0) + d;
+    });
+  }
   Object.keys(out).forEach((id) => {
     const t = ticketById(id);
     const cur = map.get(id) || { label: t ? t.name : "（不明な券）", price: t ? t.faceValue : 0, qty: 0, ticketId: id };

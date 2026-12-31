@@ -1,9 +1,9 @@
 // 定期支払（I7a）：☆定額・★変動・◇年払い・◆外貨 の登録と、記帳画面の「未記帳のお知らせ」
-import { state, col, db, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I63";
-import { $, esc, hk, yen, parseAmount, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I63";
+import { state, col, db, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I66";
+import { $, esc, hk, yen, parseAmount, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I66";
 import { doc, setDoc, deleteDoc, writeBatch, serverTimestamp, updateDoc, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { fromTemplate } from "./patterns.js?v=0.2I63";
-import { offReason, shiftBusiness } from "./holidays.js?v=0.2I63";
+import { fromTemplate } from "./patterns.js?v=0.2I66";
+import { offReason, shiftBusiness } from "./holidays.js?v=0.2I66";
 
 export const MARKS = ["☆", "★", "◇", "◆"];
 const MARK_NAME = { "☆": "定額・毎月", "★": "金額が変わる・毎月", "◇": "年払い", "◆": "外貨建て・毎月" };
@@ -256,7 +256,7 @@ function openForm(r) {
       <label>貸方（支払元）<select data-k="creditId">${accOpts(v.creditId)}</select></label>
       <label>分野<select data-k="fieldId">${fieldOpts}</select></label>
       <label>取引先<select data-k="partyId">${partyOpts}</select></label>
-      <label>税率<select data-k="tax">${[0, 8, 10].map((t) => `<option value="${t}"${Number(v.tax) === t ? " selected" : ""}>${t ? t + "%" : "ー"}</option>`).join("")}</select></label>
+      <label>税率<select data-k="tax">${[0, 1, 8, 10].map((t) => `<option value="${t}"${Number(v.tax) === t ? " selected" : ""}>${t ? t + "%" : "ー"}</option>`).join("")}</select></label>
       <label>事業／生活<select data-k="biz"><option value="life"${v.biz !== "biz" ? " selected" : ""}>生活</option><option value="biz"${v.biz === "biz" ? " selected" : ""}>事業</option></select></label>
       <label>休日の扱い<select data-k="holiday"><option value="next"${holidayRule(v) === "next" ? " selected" : ""}>土日祝・年末年始なら、次の平日にずらす</option><option value="prev"${holidayRule(v) === "prev" ? " selected" : ""}>土日祝・年末年始なら、前の平日にずらす</option><option value="none"${holidayRule(v) === "none" ? " selected" : ""}>ずらさない（そのままの日）</option></select></label>
       <label>区分<select data-k="kind"><option value="fixed"${v.kind !== "regular" ? " selected" : ""}>固定費（P/Lの経費）</option><option value="regular"${v.kind === "regular" ? " selected" : ""}>定期の支出（借入金返済・生活費支給など）</option></select></label>

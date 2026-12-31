@@ -1,8 +1,9 @@
 // B/S（貸借対照表）と P/L（損益計算書）。月ごとに、前月・昨年の同じ月・好きな月と比べられる
-import { state, loadAllVouchers } from "./state.js?v=0.2I63";
-import { $, esc, yen, accChip, shiftMonth, showError } from "./util.js?v=0.2I63";
-import { computeTrial, equityParts } from "./trial.js?v=0.2I63";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I63";
+import { subName, listFor, FOOD_NOS } from "./subcore.js?v=0.2I66";
+import { state, loadAllVouchers } from "./state.js?v=0.2I66";
+import { $, esc, yen, accChip, shiftMonth, showError } from "./util.js?v=0.2I66";
+import { computeTrial, equityParts } from "./trial.js?v=0.2I66";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I66";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 export const keyOf = (idx) => String(Math.floor(idx / 12)).padStart(2, "0") + "." + ((idx % 12) + 1);
@@ -92,9 +93,12 @@ export function stageOf(a, line) {
 // S〜E月の損益。scope: all / biz / life。戻り値 items[段階][accId]= {a, rev, exp}（rev・exp は自然な向きの金額）
 export function plCalc(list, accountsById, S, E, scope, noSal = false) {
   const items = { 1: {}, 2: {}, 3: {}, 4: {}, 5: {} };
+  // EBITDA で足し戻す分：事業の「物」の減価償却費（相手が 32建物・33工具器具備品・34車両運搬具）と、事業の支払利息
+  let dep = 0, int = 0;
   list.forEach((v) => {
     const mi = idxOf(v.month);
     if (mi < S || mi > E) return;
+    const goods = (v.lines || []).some((l) => { const n = (accountsById[l.accId] || {}).no; return l.side === "credit" && n >= 32 && n <= 34; });
     (v.lines || []).forEach((l) => {
       const a = accountsById[l.accId];
       if (!a || (a.kind !== "revenue" && a.kind !== "expense")) return;
@@ -104,10 +108,17 @@ export function plCalc(list, accountsById, S, E, scope, noSal = false) {
       if (scope === "life" && isBiz) return;
       const st = stageOf(a, l);
       if (!st) return;
-      const it = items[st][a.id] || (items[st][a.id] = { a, amt: 0 });
+      if (st === 1 && a.kind === "expense") {
+        const x = l.side === "debit" ? l.amount : -l.amount;
+        if (a.no === 74 && goods) dep += x;
+        if (a.no === 79) int += x;
+      }
+      const it = items[st][a.id] || (items[st][a.id] = { a, amt: 0, subs: {} });
       const dr = l.side === "debit" ? l.amount : -l.amount;
       // 収益は 貸方−借方、費用は 借方−貸方 を「金額」とする
       it.amt += a.kind === "revenue" ? -dr : dr;
+      const sn = subName(l, a, v.month);
+      if (sn) it.subs[sn] = (it.subs[sn] || 0) + (a.kind === "revenue" ? -dr : dr);
     });
   });
   const sum = (st, kind) => Object.values(items[st]).filter((x) => !kind || x.a.kind === kind).reduce((s, x) => s + x.amt, 0);
@@ -119,7 +130,38 @@ export function plCalc(list, accountsById, S, E, scope, noSal = false) {
   t.g5 = sum(5, "revenue"); t.l5 = sum(5, "expense");
   t.in2 = sum(2); t.v5 = t.g5 - t.l5;
   t.net = t.save + t.v5;
+  t.dep = dep; t.int = int; t.ebitda = t.p1 + dep + int;
   return { items, t };
+}
+
+// 科目の補助科目の行。3つの列のどれかに金額があるものだけ。指定のない分は「未分類」。補助科目が1つもなければ []
+export function subRows(cols, stg, a) {
+  const its = cols.map((cl) => cl.items[stg][a.id] || { amt: 0, subs: {} });
+  const names = [...new Set(its.flatMap((it) => Object.keys(it.subs)))];
+  if (!names.length) return [];
+  const order = listFor(a.no).map((x) => x.name);
+  names.sort((p, q) => (order.indexOf(p) + 1 || 999) - (order.indexOf(q) + 1 || 999));
+  const rows = names.map((n) => ({ name: n, v: its.map((it) => it.subs[n] || 0) }));
+  rows.push({ name: "未分類", v: its.map((it) => it.amt - Object.values(it.subs).reduce((s, x) => s + x, 0)) });
+  return rows.filter((r) => r.v.some((x) => x));
+}
+const plOpen = new Set();
+
+// 飲食（50〜53）を、補助科目の名前で横に足す（当月）。金額のある行・列だけ
+function crossHtml(col) {
+  const its = Object.values(col.items[4]).filter((x) => FOOD_NOS.includes(x.a.no) && x.amt).sort((p, q) => p.a.no - q.a.no);
+  const names = [...new Set(its.flatMap((x) => Object.keys(x.subs).filter((n) => x.subs[n])))];
+  if (!names.length) return "";
+  const order = FOOD_NOS.flatMap((no) => listFor(no).map((x) => x.name));
+  names.sort((p, q) => (order.indexOf(p) + 1 || 999) - (order.indexOf(q) + 1 || 999));
+  const rows = names.map((n) => [n, its.map((x) => x.subs[n] || 0)]);
+  const rest = its.map((x) => x.amt - Object.values(x.subs).reduce((s, v) => s + v, 0));
+  if (rest.some((v) => v)) rows.push(["未分類", rest]);
+  const sum = (a) => a.reduce((s, v) => s + v, 0);
+  const cell = (v) => `<td class="r num">${v ? yen(v) : ""}</td>`;
+  return `<section class="panel nopad plcross"><h3 style="padding:10px 12px 0">飲食の横断まとめ（当月）</h3><div class="tablewrap"><table class="tbl tb st"><thead><tr><th>補助科目</th>${its.map((x) => `<th class="r">${esc(x.a.name)}</th>`).join("")}<th class="r">合計</th></tr></thead><tbody>
+    ${rows.map(([n, v]) => `<tr><td>${esc(n)}</td>${v.map(cell).join("")}<td class="r num" style="font-weight:700">${yen(sum(v))}</td></tr>`).join("")}
+    <tr class="tot"><td>合計</td>${its.map((x) => cell(x.amt)).join("")}${cell(sum(its.map((x) => x.amt)))}</tr></tbody></table></div></section>`;
 }
 
 // ---------- 画面 ----------
@@ -330,7 +372,10 @@ function drawPL(list) {
       const v = cols.map((cl) => ((cl.items[stg][a.id] || {}).amt || 0));
       if ((!v[0] && !v[1] && !v[2]) || (hide0 && !v[0])) return "";
       const lk = (html) => link(a.id, keyOf(X), keyOf(X), html);
-      return `<tr><td>${lk(accChip(a))}</td><td class="r num">${num(v[0])}</td><td class="r num muted2">${num(v[1])}</td><td class="r num">${dif(v[0] - v[1])}</td><td class="r num">${link(a.id, keyOf(y0), keyOf(X), num(v[2]))}</td></tr>`;
+      const subs = subRows(cols, stg, a), open = plOpen.has(a.id);
+      const tg = subs.length ? `<button type="button" class="pltg" data-tg="${esc(a.id)}" aria-expanded="${open}" aria-label="補助科目を${open ? "閉じる" : "開く"}">${open ? "▼" : "▶"}</button>` : "";
+      return `<tr><td>${tg}${lk(accChip(a))}</td><td class="r num">${num(v[0])}</td><td class="r num muted2">${num(v[1])}</td><td class="r num">${dif(v[0] - v[1])}</td><td class="r num">${link(a.id, keyOf(y0), keyOf(X), num(v[2]))}</td></tr>` +
+        (open ? subs.filter((r) => !hide0 || r.v[0]).map((r) => `<tr class="plsub"><td>${esc(r.name)}</td><td class="r num">${num(r.v[0])}</td><td class="r num muted2">${num(r.v[1])}</td><td class="r num">${dif(r.v[0] - r.v[1])}</td><td class="r num">${num(r.v[2])}</td></tr>`).join("") : "");
     }).join("");
   };
   const grp = (stg, name, note) => `<tr class="grp"><td colspan="5">${esc(name)}${note ? ` <span class="note">${esc(note)}</span>` : ""}</td></tr>`;
@@ -340,6 +385,9 @@ function drawPL(list) {
     + rowsOf(1, "revenue") + mk("事業の収益 計", (c) => c.t.rev1, "sub")
     + rowsOf(1, "expense") + mk("事業の経費 計", (c) => c.t.exp1, "sub")
     + mk("事業利益（収益−経費）", (c) => c.t.p1, "sub")
+    + (st.scope === "life" ? "" : mk("　＋ 物の減価償却費を足し戻す", (c) => c.t.dep, "ebadd")
+      + (cols.some((c) => c.t.int) ? mk("　＋ 支払利息を足し戻す", (c) => c.t.int, "ebadd") : "")
+      + mk("減価償却前の利益（EBITDA）", (c) => c.t.ebitda, "sub ebitda"))
     + grp(...STAGES[1]) + rowsOf(2) + mk("給与・その他の収入 計", (c) => c.t.in2, "sub") + mk("税引前の収入 計（Ⅰ＋Ⅱ）", (c) => c.t.pre, "sub")
     + grp(...STAGES[2]) + rowsOf(3) + mk("税金・社会保険 計", (c) => c.t.tax, "sub") + mk("手取り（Ⅰ＋Ⅱ−Ⅲ）", (c) => c.t.take, "sub");
   const right = grp(...STAGES[3]) + rowsOf(4) + mk("生活費 計", (c) => c.t.life, "sub") + mk("貯蓄に回せる額（手取り−生活費）", (c) => c.t.save, "sub")
@@ -369,10 +417,18 @@ function drawPL(list) {
     <section class="panel nopad plscreen"><div class="tablewrap"><table class="tbl tb st plt">
       ${thead(false)}<tbody>${left + right}</tbody></table></div></section>
     <div class="plprint">${half(left)}${half(right)}</div>
+    ${crossHtml(cols[0])}
     <div class="note" style="margin-top:8px">事業の経費＝仕訳の「事業」印が付いた経費。生活費＝それ以外の経費。金額をクリックすると元帳に移ります。</div>`;
 
   const nb = document.querySelector("#view input[data-nosal]");
   if (nb) nb.addEventListener("change", () => { setNoSal(nb.checked); drawPL(list); });
+  const subIds = [1, 2, 3, 4, 5].flatMap((stg) => [...new Set(cols.flatMap((cl) => Object.keys(cl.items[stg])))].filter((id) => subRows(cols, stg, state.accountsById[id]).length));
+  if (subIds.length) {
+    $("view").querySelector(".plscreen").insertAdjacentHTML("beforebegin", `<div class="plops"><span class="note">▶ を押すと補助科目が開きます。</span> <button type="button" class="sub" id="pl-openall">すべて開く</button> <button type="button" class="sub" id="pl-closeall">すべて閉じる</button></div>`);
+    $("pl-openall").addEventListener("click", () => { subIds.forEach((id) => plOpen.add(id)); drawPL(list); });
+    $("pl-closeall").addEventListener("click", () => { plOpen.clear(); drawPL(list); });
+  }
+  $("view").querySelectorAll(".pltg").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.tg; if (plOpen.has(id)) plOpen.delete(id); else plOpen.add(id); drawPL(list); }));
   $("pl-hide0").addEventListener("change", (e) => { putFlag("pl-hide0", e.target.checked); drawPL(list); });
   $("st-scope").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-scope]");
@@ -388,9 +444,10 @@ function drawPL(list) {
       [...ids].map((id) => state.accountsById[id]).sort((a, b) => a.no - b.no).forEach((a) => {
         const v = cols.map((cl) => ((cl.items[stg][a.id] || {}).amt || 0));
         if (v[0] || v[1] || v[2]) L.push([q(name), q(a.no + " " + a.name), v[0], v[1], v[0] - v[1], v[2]].join(","));
+        subRows(cols, stg, a).forEach((r) => L.push([q(name), q(a.no + " " + a.name + "／" + r.name), r.v[0], r.v[1], r.v[0] - r.v[1], r.v[2]].join(",")));
       });
     });
-    [["事業の収益", "rev1"], ["事業の経費", "exp1"], ["事業利益", "p1"], ["給与・その他の収入", "in2"], ["税引前の収入", "pre"], ["税金・社会保険", "tax"], ["手取り", "take"], ["生活費", "life"], ["貯蓄に回せる額", "save"], ["評価・特別益", "g5"], ["評価・特別損失", "l5"], ["評価・特別損益", "v5"], ["当期純損益", "net"]]
+    [["事業の収益", "rev1"], ["事業の経費", "exp1"], ["事業利益", "p1"], ["物の減価償却費", "dep"], ["事業の支払利息", "int"], ["EBITDA", "ebitda"], ["給与・その他の収入", "in2"], ["税引前の収入", "pre"], ["税金・社会保険", "tax"], ["手取り", "take"], ["生活費", "life"], ["貯蓄に回せる額", "save"], ["評価・特別益", "g5"], ["評価・特別損失", "l5"], ["評価・特別損益", "v5"], ["当期純損益", "net"]]
       .forEach(([n, k]) => L.push([q("小計"), q(n), cols[0].t[k], cols[1].t[k], cols[0].t[k] - cols[1].t[k], cols[2].t[k]].join(",")));
     return L;
   }, "P-L");

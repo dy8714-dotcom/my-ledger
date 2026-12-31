@@ -1,10 +1,10 @@
 // 元帳・検索の結果から、選んだ仕訳を「まとめて編集」する
-import { state, col, db, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I63";
-import { $, esc, hk, yen, accChip, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I63";
-import { createCombo } from "./combo.js?v=0.2I63";
-import { downloadFullBackup } from "./backup.js?v=0.2I63";
-import { applyEdits } from "./bulkcore.js?v=0.2I63";
-import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I63";
+import { state, col, db, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I66";
+import { $, esc, hk, yen, accChip, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I66";
+import { createCombo } from "./combo.js?v=0.2I66";
+import { downloadFullBackup } from "./backup.js?v=0.2I66";
+import { applyEdits } from "./bulkcore.js?v=0.2I66";
+import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I66";
 import { doc, writeBatch, serverTimestamp, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -29,7 +29,7 @@ export function openBulkEdit(vs, onDone, title = "まとめて編集") {
       <label>分野をすべて</label><div id="bk-fld"></div>
       <label>摘要</label><div><select id="bk-mm"><option value="replace">すべてこれに置き換える</option><option value="prepend">先頭に付け足す</option><option value="append">末尾に付け足す</option></select> <input type="text" id="bk-memo" size="28" placeholder="（変えないときは空）"></div>
       <label>事業／生活</label><div><select id="bk-biz"><option value="">（変えない）</option><option value="biz">経費・売上の明細をすべて「事業」にする</option><option value="life">経費・売上の明細をすべて「生活」にする</option></select></div>
-      <label>税率をすべて</label><div><select id="bk-tax"><option value="">（変えない）</option><option value="0">ー（なし）</option><option value="8">8%</option><option value="10">10%</option></select></div>
+      <label>税率をすべて</label><div><select id="bk-tax"><option value="">（変えない）</option><option value="0">ー（なし）</option><option value="1">1%</option><option value="8">8%</option><option value="10">10%</option></select></div>
       <label>印をすべて</label><div><select id="bk-mark"><option value="">（変えない）</option><option value="none">印を外す</option><option>☆</option><option>★</option><option>◆</option><option>◇</option></select></div>
     </div>
     <div id="bk-prev" style="margin-top:12px"></div>

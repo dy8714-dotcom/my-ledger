@@ -1,5 +1,5 @@
 // 取引先ごとの「入力パターン」（科目の組み合わせ）の道具
-import { state } from "./state.js?v=0.2I63";
+import { state } from "./state.js?v=0.2I66";
 
 // 行の組み合わせを表す印（金額・摘要は見ない）
 export function sigOf(lines) {
@@ -50,7 +50,7 @@ export function describePattern(pat) {
 // 保存用に、パターンの一覧へ1つ足す（同じ形なら回数を増やす）。最大8件
 export function addPattern(list, lines, date) {
   const sig = sigOf(lines);
-  const slim = lines.map((l) => ({ side: l.side, accId: l.accId, tax: l.tax || 0, memo: toTemplate(l.memo, date) }));
+  const slim = lines.map((l) => ({ side: l.side, accId: l.accId, tax: l.tax || 0, memo: toTemplate(l.memo, date), ...(l.sub ? { sub: l.sub } : {}) }));
   const out = list.map((x) => ({ sig: x.sig, lines: x.lines, uses: x.uses || 0, last: x.last || "" }));
   const hit = out.find((x) => x.sig === sig);
   if (hit) { hit.uses += 1; hit.last = date; hit.lines = slim; }

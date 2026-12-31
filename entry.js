@@ -1,31 +1,33 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I63";
-import { downloadFullBackup } from "./backup.js?v=0.2I63";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I63";
-import { printSelectedOnly } from "./print.js?v=0.2I63";
-import { openBulkEdit } from "./bulkedit.js?v=0.2I63";
-import { renderSideBal } from "./sidebal.js?v=0.2I63";
-import { renderSideBud } from "./sidebud.js?v=0.2I63";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I63";
-import { savePatterns } from "./patsettings.js?v=0.2I63";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I63";
-import { sameAsLast } from "./inputhist.js?v=0.2I63";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I63";
+import { listFor, activeFor, subName, taxFor } from "./subcore.js?v=0.2I66";
+import { addSub } from "./subaccounts.js?v=0.2I66";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I66";
+import { downloadFullBackup } from "./backup.js?v=0.2I66";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I66";
+import { printSelectedOnly } from "./print.js?v=0.2I66";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I66";
+import { renderSideBal } from "./sidebal.js?v=0.2I66";
+import { renderSideBud } from "./sidebud.js?v=0.2I66";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I66";
+import { savePatterns } from "./patsettings.js?v=0.2I66";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I66";
+import { sameAsLast } from "./inputhist.js?v=0.2I66";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I66";
 export const SAME_REASONS = [["alloc", "家事按分（生活で払った費用の事業分を、経費にする）"], ["allocback", "按分のやり直し・戻し"], ["bizlife", "事業と生活の付け替え"], ["asset", "固定資産の事業への用途変更"], ["taxoff", "税の充当（還付金・過誤納金を納付に充てる）"], ["taxrate", "税率の付け替え（8%・10%の訂正）"], ["cancel", "返品・値引き・取消"], ["party", "分野・取引先の付け替え"], ["yearend", "期末の調整（事業割合の改定など）"], ["other", "その他（自分で理由を書く。書かなくても登録できます）"]];
-import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I63";
-import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I63";
-import { renderRecBanner } from "./recurring.js?v=0.2I63";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I63";
-import { askClosedConfirm } from "./monthend.js?v=0.2I63";
-import { isClosed } from "./state.js?v=0.2I63";
+import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I66";
+import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I66";
+import { renderRecBanner } from "./recurring.js?v=0.2I66";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I66";
+import { askClosedConfirm } from "./monthend.js?v=0.2I66";
+import { isClosed } from "./state.js?v=0.2I66";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I63";
-import { candidates, relevantNos } from "./settle.js?v=0.2I63";
-import { createCombo } from "./combo.js?v=0.2I63";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I63";
+  from "./util.js?v=0.2I66";
+import { candidates, relevantNos } from "./settle.js?v=0.2I66";
+import { createCombo } from "./combo.js?v=0.2I66";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I66";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I63";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I66";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
@@ -125,11 +127,12 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
       <div class="in c2"><label>日付</label><input type="date" data-k="date"></div>
       <div class="in c1"><label>伝番</label><div class="box seq" data-k="seq"></div></div>
       <div class="in c1 simple"><label>税率</label>
-        <select data-k="tax"><option value="0">ー</option><option value="8">8%</option><option value="10">10%</option></select></div>
+        <select data-k="tax"><option value="0">ー</option><option value="1">1%</option><option value="8">8%</option><option value="10">10%</option></select></div>
       <div class="in c2 simple"><label>借方</label><div data-k="debit"></div></div>
       <div class="in c2 simple"><label>貸方</label><div data-k="credit"></div></div>
       <div class="in c2"><label>分野</label><div data-k="field"></div></div>
       <div class="in c2"><label>取引先</label><div data-k="party"></div></div>
+      <div class="in c2 simple" data-k="subwrap" hidden><label>補助科目</label><div class="subbox" data-k="subbox"></div></div>
       <div class="in c7 simple"><label>摘要</label><input type="text" data-k="memo" autocomplete="off"></div>
       <div class="in c2 simple"><label>金額</label><input type="text" inputmode="numeric" data-k="amount" class="amt" autocomplete="off"></div>
       <div class="in c2 simple"><label>事業／生活</label>
@@ -271,9 +274,89 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     }
     return { lines };
   }
+  // ----- 税率を日付に合わせる（飲食の 8%⇔1%） -----
+  const noOfId = (id) => (state.accountsById[id] || {}).no;
+  function retax() {
+    const date = dateEl.value;
+    if (detail) rows.forEach((r) => { const t = String(taxFor(parseInt(r.taxEl.value, 10) || 0, date, noOfId(r.acc.getValue().id))); if (r.taxEl.value !== t) r.taxEl.value = t; });
+    else {
+      const no = [debit.getValue().id, credit.getValue().id].map(noOfId).find((n) => n >= 50 && n <= 53);
+      const t = String(taxFor(parseInt(taxEl.value, 10) || 0, date, no));
+      if (taxEl.value !== t) taxEl.value = t;
+    }
+  }
+  dateEl.addEventListener("change", retax);
+  // ----- 補助科目 -----
+  const subWrap = q("subwrap"), subBox = q("subbox");
+  let sv = { debit: null, credit: null }; // { accId, id, name }
+  const comboOf = (side) => (side === "debit" ? debit : credit);
+  const simpleSubOf = (side) => { const x = sv[side]; return x && x.accId === comboOf(side).getValue().id ? { id: x.id, name: x.name } : null; };
+  function subOptions(a, cur) {
+    const list = activeFor(a.no);
+    if (cur && !list.some((s) => s.id === cur.id)) { const s = listFor(a.no).find((x) => x.id === cur.id); list.push(s || { id: cur.id, name: cur.name }); }
+    return `<option value="">（補助なし）</option>` + list.map((s) => `<option value="${esc(s.id)}"${cur && cur.id === s.id ? " selected" : ""}>${esc(s.name)}</option>`).join("") + `<option value="+">＋ 新しく追加…</option>`;
+  }
+  // 選んだ値を done(sub, 税率) で返す。「新しく追加」は名前を聞いて一覧に足す
+  async function pickSub(accId, value, done) {
+    const a = state.accountsById[accId]; if (!a) return;
+    if (value !== "+") { const s = listFor(a.no).find((x) => x.id === value); return done(s ? { accId, id: s.id, name: s.name } : null, s ? s.tax : 0); }
+    const n = (window.prompt(`${a.no} ${a.name} に追加する補助科目の名前`) || "").trim();
+    if (!n) return done(null, 0);
+    try { const s = await addSub(a.no, n); done({ accId, id: s.id, name: s.name }, s.tax); }
+    catch (err) { msg("補助科目の追加に失敗しました：" + (err.code || err.message)); done(null, 0); }
+  }
+  function updateSub() {
+    if (detail) { subWrap.hidden = true; return; }
+    const sides = ["debit", "credit"].map((side) => ({ side, accId: comboOf(side).getValue().id })).filter((x) => { const a = state.accountsById[x.accId]; return a && (activeFor(a.no).length || (sv[x.side] && sv[x.side].accId === x.accId)); });
+    subWrap.hidden = !sides.length;
+    const memoIn = memoEl.closest(".in");
+    memoIn.classList.remove("c7", "c5", "c3");
+    memoIn.classList.add(sides.length === 0 ? "c7" : sides.length === 1 ? "c5" : "c3");
+    subWrap.classList.toggle("c4", sides.length === 2); subWrap.classList.toggle("c2", sides.length !== 2);
+    subBox.innerHTML = sides.map((x) => `<select data-side="${x.side}" aria-label="${x.side === "debit" ? "借方" : "貸方"}の補助科目" title="${x.side === "debit" ? "借方" : "貸方"}の補助科目">${subOptions(state.accountsById[x.accId], sv[x.side] && sv[x.side].accId === x.accId ? sv[x.side] : null)}</select>`).join("") +
+      (sides.length === 1 ? `<button type="button" class="sub" data-split="${sides[0].side}" title="金額を補助科目ごとに分ける">内訳</button>` : "");
+  }
+  subBox.addEventListener("change", (e) => {
+    const side = e.target.dataset.side; if (!side) return;
+    pickSub(comboOf(side).getValue().id, e.target.value, (v, tax) => { sv[side] = v; if (tax) { taxEl.value = String(taxFor(tax, dateEl.value, noOfId(comboOf(side).getValue().id))); taxTouched = true; } updateSub(); });
+  });
+  subBox.addEventListener("click", (e) => { const b = e.target.closest("button[data-split]"); if (b) openSplit(b.dataset.split); });
+  // 合計額を補助科目ごとに分ける。入れなかった残りは、選んでいる補助科目（なければ一番上）に入る
+  function openSplit(side) {
+    const total = parseAmount(amountEl.value);
+    if (!(total > 0)) return msg("先に、合計の金額を入れてください。");
+    const accId = comboOf(side).getValue().id, a = state.accountsById[accId], list = activeFor(a.no);
+    const restSub = list.find((s) => sv[side] && sv[side].accId === accId && s.id === sv[side].id) || list[0];
+    openModal(`<div class="dialog" role="dialog" aria-modal="true" style="max-width:620px">
+      <h2>内訳を分ける　${esc(a.no + " " + a.name)}　¥${yen(total)}</h2>
+      <p class="note">分けたいものだけ金額（税込）を入れます。残りは「${esc(restSub.name)}」に自動で入ります。</p>
+      <table class="tbl mtbl"><thead><tr><th>補助科目</th><th>金額</th><th>摘要（なくてもよい）</th></tr></thead><tbody>
+      ${list.map((s) => `<tr data-id="${esc(s.id)}"><td>${esc(s.name)}${s.tax ? ` <span class="note">${taxFor(s.tax, dateEl.value, a.no)}%</span>` : ""}</td><td><input type="text" inputmode="numeric" class="sp-amt" style="width:110px;text-align:right"${s.id === restSub.id ? ' disabled placeholder="残り"' : ""}></td><td><input type="text" class="sp-memo" style="width:100%"></td></tr>`).join("")}
+      </tbody></table><p class="note" id="sp-msg"></p>
+      <div class="actions"><button type="button" class="sub" id="sp-cancel">やめる</button><button type="button" class="primary" id="sp-ok">この内訳にする</button></div></div>`);
+    const trs = () => [...document.querySelectorAll("#modal tr[data-id]")];
+    const amt = (tr) => parseAmount(tr.querySelector(".sp-amt").value) || 0;
+    const rest = () => total - trs().filter((tr) => tr.dataset.id !== restSub.id).reduce((s, tr) => s + amt(tr), 0);
+    const show = () => { const n = rest(); $("sp-msg").textContent = n < 0 ? `合計より ¥${yen(-n)} 多いです。` : `残り（${restSub.name}）：¥${yen(n)}`; };
+    show();
+    $("modal").oninput = show;
+    const close = () => { $("modal").oninput = null; closeModal(); };
+    $("sp-cancel").onclick = close;
+    $("sp-ok").onclick = () => {
+      const n = rest(); if (n < 0) return show();
+      const bz = bizEl.value === "biz" ? "biz" : "life", memo = memoEl.value.trim(), tax = parseInt(taxEl.value, 10) || 0;
+      const parts = trs().map((tr) => { const s = list.find((x) => x.id === tr.dataset.id); return { side, accId, amount: s.id === restSub.id ? n : amt(tr), tax: taxFor(s.tax || tax, dateEl.value, a.no), memo: tr.querySelector(".sp-memo").value.trim() || memo, biz: bz, sub: { id: s.id, name: s.name } }; }).filter((l) => l.amount > 0);
+      const os = side === "debit" ? "credit" : "debit";
+      const other = { side: os, accId: comboOf(os).getValue().id, amount: total, tax: 0, memo: "", biz: bz, sub: simpleSubOf(os) };
+      close();
+      enterDetail([...parts, other]);
+    };
+  }
+
   // 精算になりそうな科目（貸方が売掛金・仮払金・仮払交通費／借方が仮受金・前受金・未払費用）のとき、残っている取引先と残高を出す
   async function updateCand() {
     updateTicket();
+    updateSub();
     const my = ++candSeq;
     const noOf = (id) => { const a = state.accountsById[id]; return a ? a.no : -1; };
     const dn = [], cn = [];
@@ -424,7 +507,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     if (!pat || !pat.lines || pat.lines.length < 2) return;
     const empty = debit.isEmpty() && credit.isEmpty() && !detail;
     if (!force && !empty) return;
-    if (force) { if (detail) leaveDetail(); debit.clear(); credit.clear(); taxTouched = false; }
+    if (force) { if (detail) leaveDetail(); debit.clear(); credit.clear(); taxTouched = false; sv = { debit: null, credit: null }; }
     const ds = pat.lines.filter((l) => l.side === "debit");
     const cs = pat.lines.filter((l) => l.side === "credit");
     const known = pat.lines.every((l) => state.accountsById[l.accId]);
@@ -433,12 +516,15 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
       debit.setValue(ds[0].accId);
       credit.setValue(cs[0].accId);
       if (!taxTouched) taxEl.value = String(ds[0].tax || 0);
+      sv = { debit: ds[0].sub ? { accId: ds[0].accId, ...ds[0].sub } : null, credit: cs[0].sub ? { accId: cs[0].accId, ...cs[0].sub } : null };
+      updateSub();
       const tpl = ds[0].memo || cs[0].memo || "";
       if (tpl && (force || !memoEl.value.trim())) { memoEl.value = fromTemplate(tpl, dateEl.value); autoMemo = { tpl, text: memoEl.value }; }
     } else {
       enterDetail(pat.lines.map((l) => ({ ...l, memo: fromTemplate(l.memo, dateEl.value) })));
       [...ds, ...cs].forEach((l, i) => { if (l.memo && rows[i]) rows[i].auto = { tpl: l.memo, text: rows[i].memoEl.value }; });
     }
+    retax();
   }
 
   // 日付を変えたら、自動で入れた摘要の日付も合わせる（手で直した摘要はそのまま）
@@ -482,13 +568,25 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
       <input type="text" inputmode="numeric" data-r="amount" class="amt" autocomplete="off" placeholder="金額">
       <button type="button" class="x" aria-label="この行を削除">×</button>
       <div class="l2">
-        <select data-r="tax" aria-label="税率"><option value="0">ー</option><option value="8">8%</option><option value="10">10%</option></select>
+        <select data-r="tax" aria-label="税率"><option value="0">ー</option><option value="1">1%</option><option value="8">8%</option><option value="10">10%</option></select>
         <select data-r="biz" aria-label="事業／生活"><option value="life">生活</option><option value="biz">事業</option></select>
+        <select data-r="sub" aria-label="補助科目" hidden></select>
         <input type="text" data-r="memo" autocomplete="off" placeholder="摘要">
       </div>`;
     hostOf(init.side || "debit").appendChild(el);
     const g = (k) => el.querySelector(`[data-r="${k}"]`);
-    const r = { el, sideEl: g("side"), amountEl: g("amount"), taxEl: g("tax"), bizEl: g("biz"), memoEl: g("memo"), taxTouched: !!init.taxSet, bizTouched: !!init.biz };
+    const r = { el, sideEl: g("side"), amountEl: g("amount"), taxEl: g("tax"), bizEl: g("biz"), memoEl: g("memo"), taxTouched: !!init.taxSet, bizTouched: !!init.biz, subEl: g("sub"), sub: init.sub ? { accId: init.accId, id: init.sub.id, name: init.sub.name } : null };
+    const syncSub = () => {
+      const accId = r.acc.getValue().id, a = state.accountsById[accId];
+      if (r.sub && r.sub.accId !== accId) r.sub = null;
+      const has = !!a && (activeFor(a.no).length > 0 || !!r.sub);
+      r.subEl.hidden = !has;
+      el.querySelector(".l2").classList.toggle("hs", has);
+      if (has) r.subEl.innerHTML = subOptions(a, r.sub);
+    };
+    r.subEl.addEventListener("change", () => pickSub(r.acc.getValue().id, r.subEl.value, (v, tax) => {
+      r.sub = v; if (tax) { r.taxEl.value = String(taxFor(tax, dateEl.value, noOfId(r.acc.getValue().id))); r.taxTouched = true; } syncSub();
+    }));
     const syncBiz = () => {
       const a = state.accountsById[r.acc.getValue().id];
       r.bizEl.style.visibility = isPLAcc(a) ? "visible" : "hidden";
@@ -497,7 +595,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     r.bizEl.addEventListener("change", () => { r.bizTouched = true; });
     r.acc = createCombo(g("acc"), {
       getItems: accountItems, labelOf: accLabel,
-      onChange(v) { if (!r.taxTouched) r.taxEl.value = accTax(v.id); syncBiz(); updateVia(); updateCand(); },
+      onChange(v) { if (!r.taxTouched) r.taxEl.value = accTax(v.id); r.taxEl.value = String(taxFor(parseInt(r.taxEl.value, 10) || 0, dateEl.value, noOfId(v.id))); syncBiz(); syncSub(); updateVia(); updateCand(); },
       onEnter: () => lineFocus(r, "amount")
     });
     r.sideEl.value = init.side || "debit";
@@ -508,6 +606,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     r.memoEl.value = init.memo || "";
     if (init.biz) r.bizEl.value = init.biz;
     syncBiz();
+    syncSub();
     r.taxEl.addEventListener("change", () => { r.taxTouched = true; });
     r.sideEl.addEventListener("change", updateBalance);
     r.amountEl.addEventListener("input", updateBalance);
@@ -549,12 +648,12 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     if (fromLines) {
       const ds = fromLines.filter((l) => l.side === "debit");
       const cs = fromLines.filter((l) => l.side === "credit");
-      [...ds, ...cs].forEach((l) => addRow({ side: l.side, accId: l.accId, amount: l.amount ? String(l.amount) : "", tax: l.tax, memo: l.memo, taxSet: true, biz: l.biz === "biz" ? "biz" : "life" }));
+      [...ds, ...cs].forEach((l) => addRow({ side: l.side, accId: l.accId, amount: l.amount ? String(l.amount) : "", tax: l.tax, memo: l.memo, taxSet: true, biz: l.biz === "biz" ? "biz" : "life", sub: l.sub }));
     } else {
       const amt = amountEl.value;
       const bz = bizEl.value === "biz" ? "biz" : "life";
-      addRow({ side: "debit", accId: debit.getValue().id, amount: amt, tax: taxEl.value, memo: memoEl.value.trim(), taxSet: true, biz: bz });
-      addRow({ side: "credit", accId: credit.getValue().id, amount: amt, tax: taxEl.value, taxSet: true, biz: bz });
+      addRow({ side: "debit", accId: debit.getValue().id, amount: amt, tax: taxEl.value, memo: memoEl.value.trim(), taxSet: true, biz: bz, sub: simpleSubOf("debit") });
+      addRow({ side: "credit", accId: credit.getValue().id, amount: amt, tax: taxEl.value, taxSet: true, biz: bz, sub: simpleSubOf("credit") });
     }
     q("addline").textContent = "＋ 行を追加";
     updateVia(); updateCand();
@@ -637,6 +736,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
         amountEl.value = String(dl.amount);
         taxEl.value = String(dl.tax || 0);
         taxTouched = true;
+        sv = { debit: dl.sub ? { accId: dl.accId, ...dl.sub } : null, credit: cl.sub ? { accId: cl.accId, ...cl.sub } : null };
         const plLine = voucher.lines.find((l) => isPLAcc(state.accountsById[l.accId]));
         bizEl.value = plLine && plLine.biz === "biz" ? "biz" : "life";
         bizTouched = true;
@@ -645,7 +745,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
       }
       const tl = voucher.lines.find((l) => l.ticket && l.ticket.id);
       if (tl) tk = { id: tl.ticket.id, qty: tl.ticket.qty || 0, paid: 0 };
-      updateVia(); updateTicket();
+      updateVia(); updateTicket(); updateSub();
       if (viaInit && !viaWrap.hidden) viaEl.value = viaInit;
     } else {
       dateEl.value = defaultDate();
@@ -667,6 +767,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     taxEl.value = String(d.tax || 0); taxTouched = true;
     bizEl.value = d.biz === "biz" ? "biz" : "life"; bizAmtEl.value = ""; bizMemoEl.value = ""; bizTouched = true; updateBizUI();
     draftRecId = d.recId || null;
+    retax();
     updateSeq();
     msg(d.recId ? "定期支払の下書きです。金額を確かめて「登録」を押してください。" : "");
     root.scrollIntoView({ block: "start", behavior: "smooth" });
@@ -679,16 +780,20 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     leaveDetail();
     autoMemo = null;
     debit.clear(); credit.clear(); field.clear(); party.clear();
+    sv = { debit: null, credit: null };
     tk = { id: "", qty: 0, paid: 0 }; tkAuto = null; ticketbar.hidden = true; if (!meWrap.hidden) meEl.checked = false;
     memoEl.value = ""; amountEl.value = ""; markEl.value = ""; viaEl.value = ""; viaWrap.hidden = true; candbar.hidden = true; candbar.innerHTML = "";
     taxEl.value = "0"; taxTouched = false;
     bizEl.value = "life"; bizAmtEl.value = ""; bizMemoEl.value = ""; bizTouched = false; updateBizUI();
+    updateSub();
     dateEl.value = defaultDate();
     updateSeq();
     refreshParty(party.getValue(), true);
     if (!isEdit) setHeld(null);
     party.focus();
   }
+
+  const subField = (x) => (x ? { sub: { id: x.id, name: x.name } } : {});
 
   // 入力から、仕訳の行（lines）を作る。問題があれば error を返す
   function buildLines() {
@@ -708,10 +813,10 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
         if (mode === "split" && isPLAcc(state.accountsById[accId])) {
           const b = parseAmount(bizAmtEl.value);
           if (!(b > 0 && b < amount)) return { error: "按分のときは、事業分の金額を、1円以上で合計より小さい数字で入れてください。" };
-          out.push({ side, accId, amount: b, tax, memo: m, tags: [], biz: "biz" },
-            { side, accId, amount: amount - b, tax, memo: bizMemoEl.value.trim() || m, tags: [], biz: "life" });
+          out.push({ side, accId, amount: b, tax, memo: m, tags: [], biz: "biz", ...subField(simpleSubOf(side)) },
+            { side, accId, amount: amount - b, tax, memo: bizMemoEl.value.trim() || m, tags: [], biz: "life", ...subField(simpleSubOf(side)) });
         } else {
-          out.push({ side, accId, amount, tax, memo: m, tags: [], biz: mode === "biz" ? "biz" : "life" });
+          out.push({ side, accId, amount, tax, memo: m, tags: [], biz: mode === "biz" ? "biz" : "life", ...subField(simpleSubOf(side)) });
         }
       }
       return applyTicket(out);
@@ -723,7 +828,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
       const amount = parseAmount(r.amountEl.value);
       if (!accId) return { error: `${i + 1}行目の科目を選んでください。` };
       if (!(amount > 0)) return { error: `${i + 1}行目の金額は、1円以上の数字で入れてください。` };
-      lines.push({ side: r.sideEl.value, accId, amount, tax: parseInt(r.taxEl.value, 10), memo: r.memoEl.value.trim(), tags: [], biz: r.bizEl.value === "biz" ? "biz" : "life" });
+      lines.push({ side: r.sideEl.value, accId, amount, tax: parseInt(r.taxEl.value, 10), memo: r.memoEl.value.trim(), tags: [], biz: r.bizEl.value === "biz" ? "biz" : "life", ...subField(r.sub && r.sub.accId === accId ? r.sub : null) });
     }
     const dsum = lines.filter((l) => l.side === "debit").reduce((s, l) => s + l.amount, 0);
     const csum = lines.filter((l) => l.side === "credit").reduce((s, l) => s + l.amount, 0);
@@ -889,6 +994,12 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
         if (!go) return;
       }
     }
+    // 商品券の行に券の指定がないと、貸借内訳の枚数が自動で増減しないので、確かめる
+    if (listTickets().length && lines.some((l) => l.accId === a21id() && !l.ticket)
+      && !window.confirm("商品券の券が指定されていません。\nこのままだと、貸借内訳の枚数は自動で増減しません。\n\nこのまま登録しますか？（キャンセルを押すと戻って、券と枚数を選べます）")) return;
+    // ポイントは、種類（補助科目）がないと貸借内訳が自動で増減しないので、確かめる
+    if (lines.some((l) => (state.accountsById[l.accId] || {}).no === 24 && !l.sub)
+      && !window.confirm("ポイントの種類（補助科目）が指定されていません。\nこのままだと、貸借内訳は自動で増減しません。\n\nこのまま登録しますか？")) return;
     // 同じ科目が借方と貸方の両方にあるとき：警告して、登録理由を選ぶ
     let sameRes = null;
     {
@@ -1096,8 +1207,8 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
       fieldId: field.getValue().id || "", partyId: pv.id || "", partyNew: pv.newName || "",
       memo: memoEl.value, amount: amountEl.value, tax: taxEl.value, taxTouched,
       biz: bizEl.value, bizTouched, bizAmt: bizAmtEl.value, bizMemo: bizMemoEl.value,
-      mark: markEl.value, via: viaEl.value, tk: { ...tk }, remember: rememberEl.checked, detail, recId: draftRecId || "",
-      rows: rows.map((r) => ({ side: r.sideEl.value, accId: r.acc.getValue().id || "", amount: r.amountEl.value, tax: r.taxEl.value, biz: r.bizEl.value, memo: r.memoEl.value }))
+      mark: markEl.value, via: viaEl.value, tk: { ...tk }, sv: { ...sv }, remember: rememberEl.checked, detail, recId: draftRecId || "",
+      rows: rows.map((r) => ({ side: r.sideEl.value, accId: r.acc.getValue().id || "", amount: r.amountEl.value, tax: r.taxEl.value, biz: r.bizEl.value, memo: r.memoEl.value, sub: r.sub ? { id: r.sub.id, name: r.sub.name } : null }))
     };
   }
   function restore(s) {
@@ -1113,10 +1224,13 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     bizEl.value = s.biz || "life"; bizTouched = !!s.bizTouched; bizAmtEl.value = s.bizAmt || ""; bizMemoEl.value = s.bizMemo || "";
     updateBizUI();
     draftRecId = s.recId || null;
+    sv = { debit: null, credit: null, ...(s.sv || {}) };
     tk = s.tk ? { id: s.tk.id || "", qty: s.tk.qty || 0, paid: s.tk.paid || 0 } : { id: "", qty: 0, paid: 0 };
     if (s.detail && (s.rows || []).length) {
-      enterDetail(s.rows.map((r) => ({ side: r.side, accId: r.accId, amount: r.amount ? parseAmount(r.amount) : 0, tax: parseInt(r.tax, 10) || 0, memo: r.memo, biz: r.biz })));
+      enterDetail(s.rows.map((r) => ({ side: r.side, accId: r.accId, amount: r.amount ? parseAmount(r.amount) : 0, tax: parseInt(r.tax, 10) || 0, memo: r.memo, biz: r.biz, sub: r.sub })));
     }
+    updateSub();
+    retax();
     updateVia();
     if (s.via && !viaWrap.hidden) viaEl.value = s.via;
     refreshParty(party.getValue(), true);
@@ -1222,7 +1336,8 @@ export function voucherToState(vo) {
     biz: pl && pl.biz === "biz" ? "biz" : "life", bizTouched: true, bizAmt: "", bizMemo: "",
     mark: vo.mark || "", via: vo.kind === "bnpl" ? "" : vo.payVia || "", tk: tl ? { id: tl.ticket.id, qty: tl.ticket.qty || 0, paid: 0 } : { id: "", qty: 0, paid: 0 },
     remember: false, detail: !simple, recId: "",
-    rows: simple ? [] : vo.lines.map((l) => ({ side: l.side, accId: l.accId, amount: String(l.amount), tax: String(l.tax || 0), biz: l.biz === "biz" ? "biz" : "life", memo: l.memo || "" }))
+    rows: simple ? [] : vo.lines.map((l) => ({ side: l.side, accId: l.accId, amount: String(l.amount), tax: String(l.tax || 0), biz: l.biz === "biz" ? "biz" : "life", memo: l.memo || "", sub: l.sub || null })),
+    sv: simple ? { debit: dl.sub ? { accId: dl.accId, ...dl.sub } : null, credit: cl.sub ? { accId: cl.accId, ...cl.sub } : null } : null
   };
 }
 export async function copyToEntry(s) {
@@ -1255,7 +1370,7 @@ function copySelected() {
   const newOne = (v, i, date) => ({
     id: "preview" + i, month: monthOf(date), seq: "自動", date, entryDate: ymd(new Date()), late: ymd(new Date()) > date,
     fieldId: v.fieldId || "", partyId: v.partyId || "", mark: v.mark || "",
-    lines: v.lines.map((l) => { const x = { ...l }; delete x._acc; return x; })
+    lines: v.lines.map((l) => { const x = { ...l }; delete x._acc; if (x.tax) x.tax = taxFor(x.tax, date, (state.accountsById[x.accId] || {}).no); return x; })
   });
   const draw = () => {
     const date = dateEl.value;
@@ -1942,7 +2057,8 @@ function voucherRows(vo, alt, check) {
   const chipOf = (l) => {
     const a = l && state.accountsById[l.accId];
     const tag = a && (mixed || vo.kind === "alloc") && ["expense", "revenue"].includes(a.kind) ? (l.biz === "biz" ? ' <span class="chip biz">事業</span>' : ' <span class="chip life">生活</span>') : "";
-    return a ? accChip(a) + (multi ? ` <span class="num muted">${yen(l.amount)}</span>` : "") + tag + (perLine && (l.memo || "").trim() && (l.memo || "").trim() !== saleMemo ? `<span class="lm">${esc(hk(l.memo.trim()))}</span>` : "") : "";
+    const sn = a ? subName(l, a, vo.month) : "";
+    return a ? accChip(a) + (sn ? `<span class="subtag">${esc(sn)}</span>` : "") + (multi ? ` <span class="num muted">${yen(l.amount)}</span>` : "") + tag + (perLine && (l.memo || "").trim() && (l.memo || "").trim() !== saleMemo ? `<span class="lm">${esc(hk(l.memo.trim()))}</span>` : "") : "";
   };
   const fd = state.fieldsById[vo.fieldId];
   let html = "";

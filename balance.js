@@ -1,9 +1,11 @@
 // 月末の残高合わせ（手順I11m）：実際の残高を入れると、差額の仕訳（種別：残高合わせ）を作る
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I63";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I63";
+import { prefillPoints } from "./subcore.js?v=0.2I66";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I66";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I66";
 import { doc, getDoc, setDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I63";
-import { previewTableHtml } from "./entry.js?v=0.2I63";
+import { prefillRows } from "./tickets.js?v=0.2I66";
+import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I66";
+import { previewTableHtml } from "./entry.js?v=0.2I66";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const DEFAULT_NOS = [1, 2, 21, 24];
@@ -46,9 +48,10 @@ export function bookBalance(list, accId, date, excludeId) {
 }
 
 // 月末の内訳（商品券・ポイント）の合計。入力がなければ null
-export function snapTotal(no, month) {
+export function snapTotal(no, month, list = state.allVouchers) {
   const key = SNAP_KEY[no]; if (!key) return null;
   const d = SNAP_DEFS.find((x) => x.key === key);
+  if ((key === "s21" || key === "s24") && list) { const pr = (key === "s21" ? prefillRows : prefillPoints)(list, month); if (pr.basis) return pr.rows.map((o) => normSnap(o, d)).reduce((s, o) => s + (o.amount || 0), 0); }
   const its = (state.snapshots || []).filter((o) => o.key === key && o.month === month);
   if (!its.length) return null;
   return its.map((o) => normSnap(o, d)).reduce((s, o) => s + (o.amount || 0), 0);
@@ -73,7 +76,7 @@ export function adjustStatus(all, month, cfg) {
     const a = accByNo(no); if (!a || a.hidden) return;
     const book = bookBalance(all, a.id, end);
     if (SNAP_KEY[no]) {
-      const st = snapTotal(no, month);
+      const st = snapTotal(no, month, all);
       if (st === null) { if (book !== 0) todo.push(`${a.no} ${hk(a.name)}（月末の内訳が未入力）`); }
       else if (st !== book) todo.push(`${a.no} ${hk(a.name)}`);
       return;
@@ -152,7 +155,7 @@ export async function renderAdjust(view) {
   const rows = accs.map((a) => {
     const exId = adjId(a.id, month, end), existing = all.find((v) => v.id === exId && !v.deleted) || null;
     const book = bookBalance(all, a.id, end, exId);
-    const snap = SNAP_KEY[a.no] ? (isME ? snapTotal(a.no, month) : "off") : undefined;
+    const snap = SNAP_KEY[a.no] ? (isME ? snapTotal(a.no, month, all) : "off") : undefined;
     const logged = isME ? (cfg.log[month] || {})[a.id] : undefined;
     return { acc: a, exId, existing, book, snap, init: snap !== undefined ? snap : logged };
   });

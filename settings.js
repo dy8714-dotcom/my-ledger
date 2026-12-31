@@ -1,29 +1,31 @@
 // 設定画面（科目・分野の台帳）
-import { state, col, loadAll, loadParties } from "./state.js?v=0.2I63";
-import { $, esc, norm, hk, showError } from "./util.js?v=0.2I63";
+import { state, col, loadAll, loadParties } from "./state.js?v=0.2I66";
+import { $, esc, norm, hk, showError } from "./util.js?v=0.2I66";
 import { doc, setDoc, writeBatch, serverTimestamp, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { SEED_ACCOUNTS, SEED_FIELDS, CATEGORIES, CATEGORY_COLORS, KIND_LABELS, sideOf }
-  from "./seed.js?v=0.2I63";
-import { db } from "./state.js?v=0.2I63";
-import { renderImport } from "./importer.js?v=0.2I63";
-import { renderDeleted } from "./deleted.js?v=0.2I63";
-import { renderAssets } from "./assets.js?v=0.2I63";
-import { renderBackup } from "./backup.js?v=0.2I63";
-import { renderBizMove } from "./bizmove.js?v=0.2I63";
-import { renderBnpl } from "./bnpl.js?v=0.2I63";
-import { renderTickets } from "./tickets.js?v=0.2I63";
-import { renderInputHistSettings } from "./histui.js?v=0.2I63";
-import { renderPatSettings } from "./patsettings.js?v=0.2I63";
-import { renderKinds } from "./kinds.js?v=0.2I63";
-import { renderRecurring } from "./recurring.js?v=0.2I63";
-import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I63";
+  from "./seed.js?v=0.2I66";
+import { db } from "./state.js?v=0.2I66";
+import { renderImport } from "./importer.js?v=0.2I66";
+import { renderDeleted } from "./deleted.js?v=0.2I66";
+import { renderAssets } from "./assets.js?v=0.2I66";
+import { renderBackup } from "./backup.js?v=0.2I66";
+import { renderBizMove } from "./bizmove.js?v=0.2I66";
+import { renderBnpl } from "./bnpl.js?v=0.2I66";
+import { renderSubSettings } from "./subaccounts.js?v=0.2I66";
+import { renderTickets } from "./tickets.js?v=0.2I66";
+import { renderInputHistSettings } from "./histui.js?v=0.2I66";
+import { renderPatSettings } from "./patsettings.js?v=0.2I66";
+import { renderKinds } from "./kinds.js?v=0.2I66";
+import { renderRecurring } from "./recurring.js?v=0.2I66";
+import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I66";
 
 // ---------- 設定画面 ----------
 export function renderSettings() {
   $("view").innerHTML = `
     <div class="subtabs">
       <button type="button" data-sub="accounts" class="${state.sub === "accounts" ? "active" : ""}">科目</button>
+      <button type="button" data-sub="subs" class="${state.sub === "subs" ? "active" : ""}">補助科目</button>
       <button type="button" data-sub="fields" class="${state.sub === "fields" ? "active" : ""}">分野</button>
       <button type="button" data-sub="parties" class="${state.sub === "parties" ? "active" : ""}">取引先</button>
       <button type="button" data-sub="recurring" class="${state.sub === "recurring" ? "active" : ""}">定期支払</button>
@@ -47,6 +49,7 @@ export function renderSettings() {
     renderSettings();
   });
   if (state.sub === "accounts") renderAccountsPage();
+  else if (state.sub === "subs") renderSubSettings();
   else if (state.sub === "fields") renderFieldsPage();
   else if (state.sub === "recurring") renderRecurring();
   else if (state.sub === "assets") renderAssets();
@@ -185,7 +188,7 @@ function openAccountDialog(acc) {
       </div>
       <div class="row">
         <div><label for="f-tax">税率の初期値</label>
-          <select id="f-tax">${optionsHtml([[0, "なし"], [8, "8%"], [10, "10%"]], a.tax)}</select></div>
+          <select id="f-tax">${optionsHtml([[0, "なし"], [1, "1%"], [8, "8%"], [10, "10%"]], a.tax)}</select></div>
         <div><label for="f-biz">事業/生活の初期値</label>
           <select id="f-biz">${optionsHtml([["life", "生活"], ["biz", "事業"]], a.biz)}</select></div>
       </div>

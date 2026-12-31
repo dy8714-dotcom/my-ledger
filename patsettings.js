@@ -1,8 +1,8 @@
 // 設定「取引パターン」：取引先ごとの入力パターンを、一覧・削除・あらかじめ登録できる
-import { state, col, loadParties } from "./state.js?v=0.2I63";
-import { $, esc, hk } from "./util.js?v=0.2I63";
+import { state, col, loadParties } from "./state.js?v=0.2I66";
+import { $, esc, hk } from "./util.js?v=0.2I66";
 import { doc, updateDoc, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, sigOf } from "./patterns.js?v=0.2I63";
+import { patternsOf, sortPatterns, describePattern, sigOf } from "./patterns.js?v=0.2I66";
 
 const ui = { open: null, adding: false };
 
@@ -27,7 +27,7 @@ export function renderPatSettings() {
       <label>取引先<select id="ps-party">${parties.map((p) => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select></label>
       <label>借方<select id="ps-d">${accOpts}</select></label>
       <label>貸方<select id="ps-c">${accOpts}</select></label>
-      <label>税率<select id="ps-tax"><option value="0">ー</option><option value="10">10%</option><option value="8">8%</option></select></label>
+      <label>税率<select id="ps-tax"><option value="0">ー</option><option value="10">10%</option><option value="8">8%</option><option value="1">1%</option></select></label>
       <label>摘要（なくても可）<input type="text" id="ps-memo" size="22"></label>
       <button type="button" id="ps-add">登録</button></div>
       <p class="note">借方・貸方が1科目ずつの形を登録できます（複合の形は、記帳で覚えさせてください）。税率は、売上などの科目の側に付きます。</p>

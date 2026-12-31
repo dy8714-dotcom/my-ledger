@@ -1,14 +1,15 @@
 // 貸借内訳（9章・I8a）：科目の残高と、内訳（取引先ごと・固定資産ごと）の合計を照合する
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I63";
-import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I63";
+import { subName, prefillPoints, pointDeltas } from "./subcore.js?v=0.2I66";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I66";
+import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I66";
 import { setDoc, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { bsAt } from "./statements.js?v=0.2I63";
-import { openReassign } from "./settle.js?v=0.2I63";
-import { prefillRows, ticketById } from "./tickets.js?v=0.2I63";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I63";
-import { accruedRows, activeLoans, balanceAfter, endMonth } from "./loancore.js?v=0.2I63";
-import { loadLoans } from "./payments.js?v=0.2I63";
-import { reloadBnpl } from "./bnpl.js?v=0.2I63";
+import { bsAt } from "./statements.js?v=0.2I66";
+import { openReassign } from "./settle.js?v=0.2I66";
+import { prefillRows, ticketById, ticketDeltas } from "./tickets.js?v=0.2I66";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I66";
+import { accruedRows, activeLoans, balanceAfter, endMonth } from "./loancore.js?v=0.2I66";
+import { loadLoans } from "./payments.js?v=0.2I66";
+import { reloadBnpl } from "./bnpl.js?v=0.2I66";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const labelOf = (idx) => `${2000 + Math.floor(idx / 12)}年${(idx % 12) + 1}月`;
@@ -35,6 +36,25 @@ const keyOfIdx = (i) => String(Math.floor(i / 12)).padStart(2, "0") + "." + ((i 
 
 const accByNo = (accountsById, no) => Object.values(accountsById).find((a) => a.no === no);
 
+// 仮払金：取引先ごとに、補助科目のない戻り（回収）は、残っている補助科目の分から差し引く
+function advanceRows(by, nameOf) {
+  const per = {};
+  Object.keys(by).forEach((k) => { const [p, s] = k.split("\u0001"); (per[p] || (per[p] = {}))[s] = by[k]; });
+  const out = [];
+  Object.keys(per).forEach((p) => {
+    const m = per[p], total = Object.values(m).reduce((s, x) => s + x, 0);
+    if (total === 0) return;
+    let free = m[""] || 0;
+    Object.keys(m).filter((s) => s).forEach((s) => {
+      let amt = m[s];
+      if (free < 0 && amt > 0) { const use = Math.min(amt, -free); amt -= use; free += use; }
+      if (amt) out.push({ label: p ? `${s}｜${nameOf(p)}` : s, amt });
+    });
+    if (free && p) out.push({ label: nameOf(p), amt: free });
+  });
+  return out;
+}
+
 // X月末時点の照合結果を作る。戻り値 { groups, bs, allOk }
 export function computeBreakdown(list, accountsById, assets, X, parties, openings = state.openings || [], baseMonth = state.baseMonth || null, snaps = state.snapshots || []) {
   const bs = bsAt(list, accountsById, X);
@@ -54,15 +74,17 @@ export function computeBreakdown(list, accountsById, assets, X, parties, opening
       if (mi > X || (baseIdx !== null && mi <= baseIdx)) return; // 基準月以前の履歴は数えない
       (v.lines || []).forEach((l) => {
         if (l.accId !== a.id) return;
-        const k = no === 41 && v.payVia ? "via:" + v.payVia : v.partyId || ""; // 後払いの未払費用は、後払い会社ごとにまとめる
+        let k = no === 41 && v.payVia ? "via:" + v.payVia : v.partyId || ""; // 後払いの未払費用は、後払い会社ごとにまとめる
+        if (no === 22) k += "\u0001" + subName(l, a, v.month); // 仮払金は「何の仮払か」でも分ける
         by[k] = (by[k] || 0) + (l.side === "debit" ? 1 : -1) * sign * (l.amount || 0);
       });
     });
     const ops = openings.filter((o) => o.key === "p" + no && o.partyId);
     const opTotal = ops.reduce((s, o) => s + (o.amount || 0), 0);
-    ops.forEach((o) => { by[o.partyId] = (by[o.partyId] || 0) + (o.amount || 0); });
+    ops.forEach((o) => { const k = no === 22 ? o.partyId + "\u0001" : o.partyId; by[k] = (by[k] || 0) + (o.amount || 0); });
     const nameOf = (id) => id.startsWith("via:") ? (((state.bnpl || []).find((b) => b.id === id.slice(4)) || {}).name || "（後払い）") : ((parties || state.parties || []).find((p) => p.id === id) || {}).name || "（削除された取引先）";
-    let rows = Object.keys(by).filter((k) => k && by[k] !== 0).map((k) => ({ label: nameOf(k), amt: by[k] })).sort((p, r) => Math.abs(r.amt) - Math.abs(p.amt));
+    let rows = no === 22 ? advanceRows(by, nameOf) : Object.keys(by).filter((k) => k && by[k] !== 0).map((k) => ({ label: nameOf(k), amt: by[k] }));
+    rows.sort((p, r) => Math.abs(r.amt) - Math.abs(p.amt));
     // 未払費用・買掛金は、支払いタブと同じ内容（払う先・内容・払う予定の日）で出す。借入金は、支払いタブで登録した借入先ごと
     // （基準月を決めて内訳を入れ直している間は、これまでどおり基準月からの内訳を出す）
     if ((no === 40 || no === 41) && baseIdx === null && !ops.length) {
@@ -108,15 +130,29 @@ export function computeBreakdown(list, accountsById, assets, X, parties, opening
     const accs = d.nos.map((no) => accByNo(accountsById, no)).filter((a) => a && !a.hidden);
     if (!accs.length) return;
     const bal = accs.reduce((s, a) => s + (bs.bal[a.id] || 0), 0);
-    const its = snaps.filter((o) => o.key === d.key && o.month === mkey).map((o) => normSnap(o, d));
+    let its = snaps.filter((o) => o.key === d.key && o.month === mkey).map((o) => normSnap(o, d));
+    // 商品券は、保存した内訳＋その後の券つきの記帳で、自動で計算する（保存していない月も同じ）
+    let auto = false;
+    if (d.key === "s21" || d.key === "s24") { const pr = (d.key === "s21" ? prefillRows : prefillPoints)(list, mkey, snaps); if (pr.basis) { its = pr.rows.map((o) => normSnap(o, d)); auto = true; } }
     const rows = its.filter((o) => o.amount).map((o) => ({ label: o.label || "（品名なし）", amt: o.amount || 0, qty: o.qty || 0, price: o.price || 0, note: d.unit ? "" : o.qty ? `${o.qty}` : "" }));
     const qtyTotal = rows.reduce((s, r) => s + (r.qty || 0), 0);
     const total = rows.reduce((s, r) => s + r.amt, 0);
-    const empty = its.length === 0;
+    const empty = !auto && its.length === 0;
     const skip = empty && (d.optional || bal === 0); // 内訳なしでも使える（任意）／残高0なら不要
     if (skip && bal === 0 && !d.always) return;
     groups.push({ key: d.key, snap: true, title: d.title(accs), sub: d.sub, accIds: accs.map((a) => a.id), rows, qtyTotal, noParty: 0, total, bal, diff: bal - total, ok: skip ? true : bal === total, skip, empty, opTotal: 0, unit: d.unit, labelName: d.labelName, optional: d.optional, mkey });
   });
+  // 仮払交通費：補助科目を付けた記帳があるときだけ、種類ごとの残りを出す（参考。照合はしない）
+  const a25 = accByNo(accountsById, 25);
+  if (a25 && !a25.hidden) {
+    const by = {}; let any = false;
+    list.forEach((v) => { if (idxOf(v.month) > X) return; (v.lines || []).forEach((l) => { if (l.accId !== a25.id) return; const n = subName(l, a25, v.month); if (n) { any = true; by[n] = (by[n] || 0) + (l.side === "debit" ? 1 : -1) * (l.amount || 0); } }); });
+    const bal = bs.bal[a25.id] || 0;
+    const rows = Object.keys(by).filter((n) => by[n]).map((n) => ({ label: n, amt: by[n] }));
+    const named = rows.reduce((s, r) => s + r.amt, 0);
+    if (any && bal !== named) rows.push({ label: "（種類の指定なし）", amt: bal - named });
+    if (any && (bal || rows.length)) groups.push({ key: "sub25", noact: true, title: `${a25.no} ${a25.name}`, sub: "種類ごと・参考", accIds: [a25.id], rows, noParty: 0, total: bal, bal, diff: 0, ok: true, opTotal: 0 });
+  }
   const allOk = groups.every((g) => g.ok) && bs.gap === 0;
   return { groups, bs, allOk, ngCount: groups.filter((g) => !g.ok).length, before: false, baseIdx };
 }
@@ -176,7 +212,7 @@ function draw(list) {
       (g.unit ? `<tr class="tot"><td>内訳の合計</td><td></td><td class="r num">${g.qtyTotal || 0}${esc(g.unit)}</td><td class="r num">${num(g.total)}</td></tr>` : `<tr class="tot"><td>内訳の合計</td><td class="r num">${num(g.total)}</td><td></td></tr>`);
     return `<section class="bkgrp${open ? "" : " bkclosed"}" data-key="${g.key}">
       <button type="button" class="bkhead"><span><span class="bkarrow">▸</span> ${esc(g.title)} <span class="note">（${esc(g.sub)}）</span></span><span class="${g.ok ? "bk-ok" : "bk-ng"}">${g.ok ? "✓" : "⚠"}　${yen(g.bal)}</span></button>
-      <div class="bkbody"><div class="bkact">${/^p\d+$/.test(g.key) ? `<button type="button" class="sub bkre" data-no="${g.key.slice(1)}">取引先を付け替える</button> ` : ""}${g.snap ? `<button type="button" class="sub bksn" data-key="${g.key}">この月の内訳を入力${g.empty ? "" : "（入力済み）"}</button>` : `<button type="button" class="sub bkop" data-key="${g.key}">基準月末の内訳を登録${g.opTotal ? "（登録済み " + yen(g.opTotal) + "）" : ""}</button>`}</div><table class="tbl tb st">${g.unit ? `<colgroup><col style="width:40%"><col style="width:20%"><col style="width:16%"><col style="width:24%"></colgroup><thead><tr><th>${esc(g.labelName)}</th><th class="r">1${esc(g.unit)}の金額</th><th class="r">${esc(g.unit)}数</th><th class="r">金額（小計）</th></tr></thead>` : `<colgroup><col style="width:34%"><col style="width:22%"><col style="width:44%"></colgroup><thead><tr><th>${g.fixed ? "品名" : g.snap ? esc(g.labelName) : "取引先"}</th><th class="r">金額</th><th>備考</th></tr></thead>`}<tbody>${rows}</tbody></table></div></section>`;
+      <div class="bkbody"><div class="bkact">${g.noact ? "" : ""}${g.noact ? "" : /^p\d+$/.test(g.key) ? `<button type="button" class="sub bkre" data-no="${g.key.slice(1)}">取引先を付け替える</button> ` : ""}${g.snap ? `<button type="button" class="sub bksn" data-key="${g.key}">この月の内訳を入力${g.empty ? "" : "（入力済み）"}</button>` : `<button type="button" class="sub bkop" data-key="${g.key}">基準月末の内訳を登録${g.opTotal ? "（登録済み " + yen(g.opTotal) + "）" : ""}</button>`}</div><table class="tbl tb st">${g.unit ? `<colgroup><col style="width:40%"><col style="width:20%"><col style="width:16%"><col style="width:24%"></colgroup><thead><tr><th>${esc(g.labelName)}</th><th class="r">1${esc(g.unit)}の金額</th><th class="r">${esc(g.unit)}数</th><th class="r">金額（小計）</th></tr></thead>` : `<colgroup><col style="width:34%"><col style="width:22%"><col style="width:44%"></colgroup><thead><tr><th>${g.fixed ? "品名" : g.snap ? esc(g.labelName) : "取引先"}</th><th class="r">金額</th><th>備考</th></tr></thead>`}<tbody>${rows}</tbody></table></div></section>`;
   }).join("");
 
   const gapBadge = `<span class="${r.bs.gap === 0 ? "okbadge" : "warnbadge"}">貸借一致 ${r.bs.gap === 0 ? "✓" : "✗ 差額 " + yen(r.bs.gap)}</span> <span class="${r.groups.every((g) => g.ok) ? "okbadge" : "warnbadge"}">内訳照合 ${r.groups.every((g) => g.ok) ? "✓" : "⚠ " + r.ngCount + "件"}</span>`;
@@ -301,16 +337,16 @@ async function openSnapshot(g, redraw) {
   let mine = all.filter((o) => o.key === g.key && o.month === mkey).map((o) => normSnap(o, d));
   // 商品券：その月にまだ手で保存していなければ、基準の内訳＋券つき仕訳の増減を最初から入れる
   let pre = null;
-  if (g.key === "s21") {
-    let vs = []; try { vs = await loadAllVouchers(); } catch (err) { console.error("[商品券の内訳]", err); }
-    pre = prefillRows(vs, mkey, all);
-    if (!mine.length && pre.rows.length) mine = pre.rows.map((r) => normSnap({ ...r }, d));
+  if (g.key === "s21" || g.key === "s24") {
+    let vs = []; try { vs = await loadAllVouchers(); } catch (err) { console.error("[月末の内訳]", err); }
+    pre = (g.key === "s21" ? prefillRows : prefillPoints)(vs, mkey, all);
+    if (pre.basis) mine = pre.rows.map((r) => normSnap({ ...r }, d));
   }
   const prevMonths = [...new Set(all.filter((o) => o.key === g.key && idxOf(o.month) < idxOf(mkey)).map((o) => o.month))].sort((a, b) => idxOf(b) - idxOf(a));
   const prev = prevMonths.length ? all.filter((o) => o.key === g.key && o.month === prevMonths[0]).map((o) => normSnap(o, d)) : [];
   const U = g.unit;
   const inp = "width:100%;box-sizing:border-box";
-  const rowHtml = (o) => `<tr>
+  const rowHtml = (o) => `<tr data-tid="${esc(o.ticketId || "")}">
       <td><input type="text" class="sn-label" style="${inp}" value="${esc(o.label || "")}" placeholder="${esc(g.labelName)}"></td>
       ${U ? `<td><input type="text" inputmode="numeric" class="sn-price" style="${inp};text-align:right" value="${o.price ? esc(String(o.price)) : ""}" placeholder="1${esc(U)}の金額"></td>
       <td><input type="text" inputmode="numeric" class="sn-qty" style="${inp};text-align:right" value="${o.qty ? esc(String(o.qty)) : ""}" placeholder="${esc(U)}数"></td>
@@ -323,8 +359,9 @@ async function openSnapshot(g, redraw) {
     <p class="note">科目の残高：<strong>${yen(g.bal)}</strong>　／　入力した合計：<strong id="sn-sum">0</strong>　／　残り：<strong id="sn-rest">0</strong>${U ? `　／　${esc(U)}数の合計：<strong id="sn-qsum">0</strong>` : ""}</p>
     <table class="tbl mtbl">${cg}<thead><tr><th>${esc(g.labelName)}</th>${U ? `<th class="r">1${esc(U)}の金額</th><th class="r">${esc(U)}数</th><th class="r">小計</th>` : `<th class="r">金額（円）</th>`}<th></th></tr></thead><tbody id="sn-rows">${(mine.length ? mine : [{}]).map(rowHtml).join("")}</tbody></table>
     <p><button type="button" class="sub" id="sn-add">＋ 行を追加</button>${prev.length ? ` <button type="button" class="sub" id="sn-copy">${esc(prevMonths[0])}月度末の内容をコピー</button>` : ""}</p>
-    ${pre && pre.basis ? `<p class="note">${esc(pre.basis)}月度末の内訳に、その後の券つきの記帳の増減を足した内容が、最初から入っています（手で直して保存すると、この月が新しい基準になります）。</p>` : ""}
-    ${pre && pre.unspec.length ? `<div class="note" style="border:1px solid #e5c07b;background:#fff8e6;padding:6px 8px;border-radius:6px"><strong>券の指定なし（${pre.unspec.length}件）</strong>：商品券の記帳で、券を指定していないものです。枚数には入っていません。<ul style="margin:4px 0 0 18px">${pre.unspec.slice(0, 12).map((u) => `<li>${esc(u.v.month)}-${u.v.seq} ${esc(u.v.date)}　${u.l.side === "debit" ? "増" : "減"} ¥${yen(u.l.amount)}　${esc(u.l.memo || "")}</li>`).join("")}</ul>記帳の修正画面で、券と枚数を指定してください。</div>` : ""}
+    ${pre && pre.basis ? `<p class="note">${esc(pre.basis)}月度末の内訳に、その後の${g.key === "s21" ? "券" : "補助科目"}つきの記帳の増減を足した内容が、最初から入っています（手で直して保存すると、この月が新しい基準になります）。</p>` : ""}
+    ${g.key === "s21" && pre && pre.unspec.length ? `<div class="note" style="border:1px solid #e5c07b;background:#fff8e6;padding:6px 8px;border-radius:6px"><strong>券の指定なし（${pre.unspec.length}件）</strong>：商品券の記帳で、券を指定していないものです。枚数には入っていません。<ul style="margin:4px 0 0 18px">${pre.unspec.slice(0, 12).map((u) => `<li>${esc(u.v.month)}-${u.v.seq} ${esc(u.v.date)}　${u.l.side === "debit" ? "増" : "減"} ¥${yen(u.l.amount)}　${esc(u.l.memo || "")}</li>`).join("")}</ul>記帳の修正画面で、券と枚数を指定してください。</div>` : ""}
+    ${g.key === "s24" && pre && pre.unspec.length ? `<p class="note">種類（補助科目）の指定がないポイントの記帳が ${pre.unspec.length}件あり、内訳には入っていません。</p>` : ""}
     <p class="note" id="sn-msg"></p>
     <div class="actions"><button type="button" class="sub" id="sn-cancel">閉じる</button><button type="button" class="primary" id="sn-save">保存</button></div></div>`);
   const body = $("sn-rows");
@@ -355,7 +392,16 @@ async function openSnapshot(g, redraw) {
     if (items.some((o) => !o.label)) return ($("sn-msg").textContent = `${g.labelName}を入れてください。`);
     $("sn-save").disabled = true; $("sn-msg").textContent = "保存中…";
     try {
-      const next = [...all.filter((o) => !(o.key === g.key && o.month === mkey)), ...items];
+      let saved = items;
+      if (g.key === "s21") { // 保存した時点の券の増減を控える（この後の記帳だけを、自動で足すため）
+        const seen = ticketDeltas(await loadAllVouchers(), idxOf(mkey) - 1, idxOf(mkey)).out;
+        saved = items.map((o) => ({ ...o, seen }));
+      } else if (g.key === "s24") {
+        const a24 = (state.accounts.find((a) => a.no === 24) || {}).id;
+        const seen = pointDeltas(await loadAllVouchers(), a24, idxOf(mkey) - 1, idxOf(mkey)).out;
+        saved = items.map((o) => ({ ...o, seen }));
+      }
+      const next = [...all.filter((o) => !(o.key === g.key && o.month === mkey)), ...saved];
       await setDoc(doc(col("meta"), "snapshots"), { items: next, updatedAt: Date.now() });
       state.snapshots = next; off(); closeModal(); redraw();
     } catch (err) { $("sn-save").disabled = false; $("sn-msg").textContent = "保存に失敗しました：" + (err.code || err.message); }

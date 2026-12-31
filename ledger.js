@@ -1,10 +1,11 @@
 // 元帳・検索（条件で絞り込み、科目を1つ選ぶと残高を積み上げて表示）
-import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I63";
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I63";
-import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I63";
-import { createCombo } from "./combo.js?v=0.2I63";
-import { openEdit } from "./entry.js?v=0.2I63";
-import { openBulkEdit } from "./bulkedit.js?v=0.2I63";
+import { subName } from "./subcore.js?v=0.2I66";
+import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I66";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I66";
+import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I66";
+import { createCombo } from "./combo.js?v=0.2I66";
+import { openEdit } from "./entry.js?v=0.2I66";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I66";
 import { doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -215,7 +216,7 @@ function drawScreen(all) {
         <div class="in"><label>摘要の文字</label><input type="text" id="lg-memo" autocomplete="off"></div>
         <div class="in"><label>区分・税率</label><div class="checks" id="lg-chk1">
           <label><input type="checkbox" data-g="biz" value="biz">事業</label><label><input type="checkbox" data-g="biz" value="life">生活</label>
-          <label><input type="checkbox" data-g="tax" value="0">税なし</label><label><input type="checkbox" data-g="tax" value="8">8%</label><label><input type="checkbox" data-g="tax" value="10">10%</label></div></div>
+          <label><input type="checkbox" data-g="tax" value="0">税なし</label><label><input type="checkbox" data-g="tax" value="1">1%</label><label><input type="checkbox" data-g="tax" value="8">8%</label><label><input type="checkbox" data-g="tax" value="10">10%</label></div></div>
         <div class="in"><label>種別</label><div class="checks" id="lg-chk3">${KINDS.map(([k, n]) => `<label><input type="checkbox" data-g="kinds" value="${k}">${esc(n)}</label>`).join("")}</div></div>
         <div class="in"><label>印</label><div class="checks" id="lg-chk2">${MARKS.map(([v, n]) => `<label><input type="checkbox" data-g="marks" value="${esc(v)}">${esc(n)}</label>`).join("")}</div></div>
       </div>
@@ -371,7 +372,7 @@ function drawScreen(all) {
     const chk = (v) => c(`<input type="checkbox" class="lg-ck" data-ck="${esc(v.id)}"${sel.has(v.id) ? " checked" : ""} aria-label="選ぶ">`, "ck");
     const common = (v) => c(esc(v.month + "-" + v.seq), "num muted");
     const rest = (v, l) => c(v.fieldId && state.fieldsById[v.fieldId] ? `<span class="fd"><b>${esc(state.fieldsById[v.fieldId].no)}</b>${esc(hk(state.fieldsById[v.fieldId].name))}</span>` : "") +
-      c(esc(hk((state.partiesById[v.partyId] || {}).name || ""))) + c(esc(memoOf(v, l)) + (v.late ? ' <span class="chip late">後日記帳</span>' : "") + kindChip(v), "memo");
+      c(esc(hk((state.partiesById[v.partyId] || {}).name || ""))) + c((() => { const sn = l ? subName(l, state.accountsById[l.accId], v.month) : ""; return sn ? `<span class="subtag">${esc(sn)}</span> ` : ""; })() + esc(memoOf(v, l)) + (v.late ? ' <span class="chip late">後日記帳</span>' : "") + kindChip(v), "memo");
     let cols, head, body, foot;
     const n = rows.length;
     if (ledgerMode) {

@@ -796,3 +796,21 @@ table.subt.cross { min-width: min(520px, calc(100% - 32px)); }
 }
 .tbl.tb.st tr.tot td.muted2 { color: #d9dde6; }
 @media print { body.stprint #view .tbl.tb.st tr.tot td.muted2 { color: #000; } }
+
+/* J56：補助科目 */
+.vgrid .c4 { grid-column: span 4; }
+.subbox { display: flex; gap: 4px; }
+.subbox select { flex: 1; min-width: 0; }
+.subbox button { white-space: nowrap; }
+.lcol .lrow .l2.hs { grid-template-columns: 70px 76px minmax(0, 150px) minmax(0, 1fr); }
+.subtag { display: inline-block; margin-left: 4px; padding: 0 5px; border: 1px solid #b9a77f; border-radius: 4px; font-size: 11px; line-height: 16px; white-space: nowrap; vertical-align: middle; }
+.pltg { margin-right: 6px; min-width: 24px; border: 1px solid #2b3a55; border-radius: 4px; background: #fff; cursor: pointer; font-size: 11px; line-height: 18px; }
+tr.plsub td:first-child { padding-left: 46px; }
+tr.plsub td { font-size: 13px; }
+.plops { margin: 0 0 6px; }
+.plcross { margin-top: 10px; }
+@media (max-width: 760px) { .vgrid .c4 { grid-column: span 6; } .lcol .lrow .l2.hs { grid-template-columns: 70px 76px minmax(0, 1fr); } .lcol .lrow .l2.hs [data-r="memo"] { grid-column: 1 / -1; } }
+@media print { .pltg, .plops, .plcross { display: none !important; } }
+
+/* J57：EBITDA */
+tr.ebitda td { border-top: 2px solid #000; border-bottom: 2px solid #000; }

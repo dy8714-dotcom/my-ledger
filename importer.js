@@ -1,7 +1,7 @@
 // 過去データの取り込み（手順H）：仕訳CSV → 検査 → プレビュー → 登録
-import { state, col, db, loadAllVouchers, loadParties, loadStats, loadVouchers } from "./state.js?v=0.2I63";
-import { $, esc, norm, yen, monthOf, showError } from "./util.js?v=0.2I63";
-import { downloadFullBackup } from "./backup.js?v=0.2I63";
+import { state, col, db, loadAllVouchers, loadParties, loadStats, loadVouchers } from "./state.js?v=0.2I66";
+import { $, esc, norm, yen, monthOf, showError } from "./util.js?v=0.2I66";
+import { downloadFullBackup } from "./backup.js?v=0.2I66";
 import { doc, writeBatch, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
@@ -122,7 +122,7 @@ export function buildPlan(rows, ctx, existing, opts = {}) {
       if (!/^\d+$/.test(amt) || parseInt(amt, 10) <= 0) { err(where, `金額「${get(r, "amount")}」は1以上の整数にしてください。`); continue; }
       const tx = t(get(r, "tax")).replace(/%$/, "");
       const tax = tx === "" || tx === "ー" || tx === "-" ? 0 : parseInt(tx, 10);
-      if (![0, 8, 10].includes(tax)) err(where, `税率「${get(r, "tax")}」は 空欄・8・10 のどれかにしてください。`);
+      if (![0, 1, 8, 10].includes(tax)) err(where, `税率「${get(r, "tax")}」は 空欄・1・8・10 のどれかにしてください。`);
       const tags = [...new Set(t(get(r, "tags")).split(/[・、,，]/).map((x) => x.trim()).filter(Boolean))];
       const bz = t(get(r, "biz"));
       const biz = bz === "事業" || bz === "biz" ? "biz" : bz === "生活" || bz === "life" ? "life" : "";
