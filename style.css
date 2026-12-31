@@ -746,3 +746,53 @@ table.subt.cross { min-width: min(520px, calc(100% - 32px)); }
   .subt button.opn i { display: none; }
   #lg-result.lgfold > .panel-head, body.lg-only-sub #lg-result > .panel-head, body.lg-only-sub #lg-result .lgscroll, body.lg-only-sub #lg-bulk, #lg-result.lgfold #lg-ptable, body.lg-only-sub #lg-ptable { display: none !important; }
 }
+
+/* 財務諸表の追加（J54） */
+.bscol2 { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.bscol2 > section { margin: 0; }
+.tbl.tb.st td.rt { font-size: 12px; }
+.bsind td.how { font-size: 11.5px; color: #555; white-space: normal; }
+.tbl.tb.st th, .bsind td { white-space: normal; }
+.plprint { display: none; }
+.cfgrid { display: grid; grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.cfside { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.cfside > section { margin: 0; }
+.cfside .tbl th, .cfside .tbl td { padding: 4px 5px; font-size: 12px; }
+.cfgrid .cft th, .cfgrid .cft td { padding-left: 6px; padding-right: 6px; }
+@media (max-width: 1100px) { .cfgrid { grid-template-columns: 1fr; } }
+
+/* 財務諸表の印刷（A4横・白黒・1枚） */
+@media print {
+  body.stprint { font-size: 8pt; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body.stprint .monthbar, body.stprint #view .note, body.stprint .warnbadge, body.stprint .okbadge { display: none !important; }
+  body.stprint #printhead { border-bottom-color: #000; font-size: 10pt; margin-bottom: 2mm; }
+  body.stprint .panel { margin: 0 0 1.5mm; }
+  body.stprint .panel-head h3 { font-size: 9pt; margin: 0; }
+  body.stprint .panel-head .bar { display: none; }
+  body.stprint #view .tbl, body.stprint #view .tbl.tb { font-size: 8pt; border-collapse: collapse; height: auto !important; }
+  body.stprint #view .tbl th, body.stprint #view .tbl td { padding: 0.4mm 1.2mm !important; line-height: 1.22; border: 0.5px solid #888; font-size: 8pt; }
+  body.stprint #view .tbl th { background: #fff !important; color: #000; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; white-space: nowrap; }
+  body.stprint #view .tbl tr.grp td, body.stprint #view .tbl tr.sub td { background: #eee !important; color: #000; }
+  body.stprint #view .tbl tr.tot td { background: #fff !important; color: #000; border-top: 1.5px solid #000; border-bottom: 1.5px solid #000; }
+  body.stprint #view .ac { font-size: 8pt; background: none !important; padding: 0; }
+  body.stprint #view .ac b { font-size: 8pt; background: none !important; border: none; }
+  body.stprint #view a, body.stprint #view button.linkbtn { color: #000; text-decoration: none; font-size: 8pt; padding: 0; line-height: 1.22; }
+  body.stprint #view[data-tab="bs"] .stgrid { height: auto; grid-template-columns: 1fr 1fr; gap: 5mm; align-items: start; }
+  body.stprint #view[data-tab="bs"] .stgrid section { display: block; }
+  body.stprint #view[data-tab="bs"] .stgrid .tablewrap { display: block; }
+  body.stprint #view[data-tab="bs"] .bscol2 { gap: 2mm; }
+  body.stprint .bsind td.how { font-size: 7pt; color: #000; }
+  body.stprint .plscreen { display: none !important; }
+  body.stprint .plprint { display: grid; grid-template-columns: 1fr 1fr; gap: 5mm; align-items: start; }
+  body.stprint .cfgrid { grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 5mm; }
+}
+@media print {
+  body.stprint #view .ac, body.stprint #view .ac b { color: #000 !important; }
+  body.stprint #view .plprint .tbl { table-layout: fixed; }
+  body.stprint #view .plprint .tbl th:first-child { width: 34%; }
+  body.stprint #view .plprint .tbl td:first-child, body.stprint #view .plprint .ac { white-space: nowrap; overflow: hidden; }
+  body.stprint #view .plprint .tbl td { padding-top: 0.25mm !important; padding-bottom: 0.25mm !important; line-height: 1.18; }
+  body.stprint #view .plprint tr.sub td:first-child, body.stprint #view .plprint tr.tot td:first-child { font-size: 7.5pt; }
+}
+.tbl.tb.st tr.tot td.muted2 { color: #d9dde6; }
+@media print { body.stprint #view .tbl.tb.st tr.tot td.muted2 { color: #000; } }

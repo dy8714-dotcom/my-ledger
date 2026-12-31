@@ -1,30 +1,31 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I62";
-import { downloadFullBackup } from "./backup.js?v=0.2I62";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I62";
-import { printSelectedOnly } from "./print.js?v=0.2I62";
-import { renderSideBal } from "./sidebal.js?v=0.2I62";
-import { renderSideBud } from "./sidebud.js?v=0.2I62";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I62";
-import { savePatterns } from "./patsettings.js?v=0.2I62";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I62";
-import { sameAsLast } from "./inputhist.js?v=0.2I62";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I62";
+import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I63";
+import { downloadFullBackup } from "./backup.js?v=0.2I63";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I63";
+import { printSelectedOnly } from "./print.js?v=0.2I63";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I63";
+import { renderSideBal } from "./sidebal.js?v=0.2I63";
+import { renderSideBud } from "./sidebud.js?v=0.2I63";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I63";
+import { savePatterns } from "./patsettings.js?v=0.2I63";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I63";
+import { sameAsLast } from "./inputhist.js?v=0.2I63";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I63";
 export const SAME_REASONS = [["alloc", "家事按分（生活で払った費用の事業分を、経費にする）"], ["allocback", "按分のやり直し・戻し"], ["bizlife", "事業と生活の付け替え"], ["asset", "固定資産の事業への用途変更"], ["taxoff", "税の充当（還付金・過誤納金を納付に充てる）"], ["taxrate", "税率の付け替え（8%・10%の訂正）"], ["cancel", "返品・値引き・取消"], ["party", "分野・取引先の付け替え"], ["yearend", "期末の調整（事業割合の改定など）"], ["other", "その他（自分で理由を書く。書かなくても登録できます）"]];
-import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I62";
-import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I62";
-import { renderRecBanner } from "./recurring.js?v=0.2I62";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I62";
-import { askClosedConfirm } from "./monthend.js?v=0.2I62";
-import { isClosed } from "./state.js?v=0.2I62";
+import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I63";
+import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I63";
+import { renderRecBanner } from "./recurring.js?v=0.2I63";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I63";
+import { askClosedConfirm } from "./monthend.js?v=0.2I63";
+import { isClosed } from "./state.js?v=0.2I63";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I62";
-import { candidates, relevantNos } from "./settle.js?v=0.2I62";
-import { createCombo } from "./combo.js?v=0.2I62";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I62";
+  from "./util.js?v=0.2I63";
+import { candidates, relevantNos } from "./settle.js?v=0.2I63";
+import { createCombo } from "./combo.js?v=0.2I63";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I63";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I62";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I63";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
@@ -115,7 +116,7 @@ function isSimple(v) {
 // ふだんは「1行入力」。「＋行を追加」（Ctrl+↓）を押すと、複合仕訳の「行ごとの入力」に切り替わる。
 let entryApi = null; // 上の入力欄に、定期支払などの下書きを入れるための入口
 
-function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }) {
+function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, onCopy }) {
   const isEdit = !!voucher;
   let draftRecId = null;
   root.innerHTML = `
@@ -175,6 +176,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
       ${isEdit ? "" : '<button type="button" class="sub" data-k="park" title="入力途中の内容を、あとで続きから入力できるように保存します">一時保存</button>'}
       ${isEdit ? "" : '<button type="button" class="sub" data-k="clear" title="入力した内容を全部消して、最初の状態に戻します">入力を全部消す</button>'}
       ${isEdit ? "" : '<label class="remember" title="チェックすると、Enterや「登録」を押しても、先にプレビューが開きます"><input type="checkbox" data-k="pvreq"> 登録の前に、必ずプレビューを見る</label>'}
+      ${isEdit ? '<button type="button" class="sub" data-k="copy" title="この内容を、新しい仕訳の入力欄に写します（登録はまだしません）">複写</button>' : ""}
       ${isEdit ? '<button type="button" class="sub" data-k="cancel">キャンセル</button>' : ""}
       ${isEdit ? '<button type="button" class="danger" data-k="delete">削除</button>' : ""}
       <span class="vmsg" data-k="msg"></span>
@@ -1053,6 +1055,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
   saveBtn.addEventListener("click", requestSave);
   if (isEdit) {
     q("cancel").addEventListener("click", () => onCancel && onCancel());
+    q("copy").addEventListener("click", () => onCopy && onCopy({ ...serialize(), date: ymd(new Date()), recId: "", remember: false }));
     const del = q("delete");
     let armed = null;
     del.addEventListener("click", async () => {
@@ -1123,7 +1126,16 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
   if (!isEdit) {
     const hold = () => setHeld(serialize());
     ["input", "change", "focusout"].forEach((ev) => root.addEventListener(ev, hold));
-    entryApi = { fill: fillDraft, hold, alive: () => root.isConnected };
+    entryApi = { fill: fillDraft, hold, alive: () => root.isConnected, copy: copyIn };
+  }
+
+  // 複写：入力欄に写す。入力中のものがあれば、消えないように一時保存へ回す
+  async function copyIn(s) {
+    let parked = false;
+    try { parked = await parkState(serialize()); } catch (err) { msg("入力中の内容を一時保存できなかったので、複写をやめました：" + (err.code || err.message)); return; }
+    restore(s); setHeld(serialize()); drawDrafts();
+    msg(copyMsg(parked));
+    root.scrollIntoView({ block: "start", behavior: "smooth" });
   }
 
   // 一時保存した仕訳（別の端末でも開ける）
@@ -1184,6 +1196,111 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted }
     return true;
   }
   setInitial();
+  if (!isEdit && pendingCopyMsg) { msg(pendingCopyMsg); pendingCopyMsg = ""; root.scrollIntoView({ block: "start" }); ensureDrafts().then(drawDrafts).catch(() => {}); }
+}
+
+// ---------- 複写 ----------
+let pendingCopyMsg = "";
+const copyMsg = (parked) => `複写しました（日付は今日）。直すところを直して「登録」を押してください。${parked ? "入力中だった内容は、一時保存に回しました。" : ""}`;
+async function parkState(s) {
+  if (!s || isBlankState(s)) return false;
+  await ensureDrafts();
+  draftList.unshift({ id: "d_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), savedAt: Date.now(), label: draftLabel(s), s });
+  await writeDrafts();
+  return true;
+}
+// 仕訳を、入力欄の内容の形にする
+export function voucherToState(vo) {
+  const dl = vo.lines.find((l) => l.side === "debit"), cl = vo.lines.find((l) => l.side === "credit");
+  const simple = isSimple(vo) && dl.amount === cl.amount && (dl.tax || 0) === (cl.tax || 0) && (!cl.memo || cl.memo === dl.memo || !dl.memo);
+  const pl = vo.lines.find((l) => { const a = state.accountsById[l.accId]; return a && (a.kind === "expense" || a.kind === "revenue"); });
+  const tl = vo.lines.find((l) => l.ticket && l.ticket.id);
+  return {
+    date: ymd(new Date()), debitId: simple ? dl.accId : "", creditId: simple ? cl.accId : "",
+    fieldId: vo.fieldId || "", partyId: vo.partyId || "", partyNew: "",
+    memo: simple ? dl.memo || cl.memo || "" : "", amount: simple ? String(dl.amount) : "", tax: String(simple ? dl.tax || 0 : 0), taxTouched: true,
+    biz: pl && pl.biz === "biz" ? "biz" : "life", bizTouched: true, bizAmt: "", bizMemo: "",
+    mark: vo.mark || "", via: vo.kind === "bnpl" ? "" : vo.payVia || "", tk: tl ? { id: tl.ticket.id, qty: tl.ticket.qty || 0, paid: 0 } : { id: "", qty: 0, paid: 0 },
+    remember: false, detail: !simple, recId: "",
+    rows: simple ? [] : vo.lines.map((l) => ({ side: l.side, accId: l.accId, amount: String(l.amount), tax: String(l.tax || 0), biz: l.biz === "biz" ? "biz" : "life", memo: l.memo || "" }))
+  };
+}
+export async function copyToEntry(s) {
+  $("error").hidden = true;
+  if (state.tab === "entry" && entryApi && entryApi.alive && entryApi.alive()) return entryApi.copy(s);
+  let parked = false;
+  try { parked = await parkState(getHeld()); } catch (err) { $("error").textContent = "入力中の内容を一時保存できなかったので、複写をやめました：" + (err.code || err.message); $("error").hidden = false; return; }
+  setHeld(s);
+  pendingCopyMsg = copyMsg(parked);
+  document.querySelector('#nav [data-tab="entry"]').click();
+}
+
+// 複数の仕訳を、日付を1つ選んで、まとめて複写する
+const COPY_SKIP = ["depr", "valuation", "adjust", "alloc", "closing", "carry", "bnpl"];
+function copySelected() {
+  const all = selectedVouchers().slice().sort((a, b) => (a.date === b.date ? (a.seq || 0) - (b.seq || 0) : a.date < b.date ? -1 : 1));
+  if (!all.length) return;
+  if (all.length === 1) return void copyToEntry(voucherToState(all[0]));
+  const vs = all.filter((v) => !COPY_SKIP.includes(v.kind)), skipped = all.length - vs.length;
+  if (!vs.length) { openModal(`<div class="dialog"><h2>複写できません</h2><p>選んだ仕訳は、すべて自動で作られた仕訳です。</p><div class="actions"><button type="button" class="primary" id="cp-x">閉じる</button></div></div>`); $("cp-x").addEventListener("click", closeModal); return; }
+  openModal(`<div class="dialog wide" role="dialog" aria-modal="true">
+    <h2>${vs.length}件の仕訳を複写します</h2>
+    <p><label>記帳する日付 <input type="date" id="cp-date" value="${ymd(new Date())}"></label></p>
+    ${skipped ? `<p class="note">自動で作られた仕訳 ${skipped}件は、複写しません。</p>` : ""}
+    <p class="note">証憑の画像と、払う予定の日は引き継ぎません。</p>
+    <div id="cp-prev"></div>
+    <p id="cp-msg" class="note"></p>
+    <div class="actions"><button type="button" class="sub" id="cp-cancel">やめる</button><button type="button" class="primary" id="cp-ok">${vs.length}件を記帳する</button></div></div>`);
+  const dateEl = $("cp-date");
+  const newOne = (v, i, date) => ({
+    id: "preview" + i, month: monthOf(date), seq: "自動", date, entryDate: ymd(new Date()), late: ymd(new Date()) > date,
+    fieldId: v.fieldId || "", partyId: v.partyId || "", mark: v.mark || "",
+    lines: v.lines.map((l) => { const x = { ...l }; delete x._acc; return x; })
+  });
+  const draw = () => {
+    const date = dateEl.value;
+    if (!date) { $("cp-prev").innerHTML = ""; return; }
+    $("cp-prev").innerHTML = `<div class="tablewrap" style="max-height:45vh;overflow:auto"><table class="tbl prev">
+      <thead><tr><th>伝番</th><th>税率</th><th>借方</th><th>貸方</th><th>分野</th><th>取引先</th><th>摘要</th><th class="amt">金額</th><th title="${MARK_ALL}">印</th></tr></thead>
+      <tbody>${dayBand(date)}${vs.map((v, i) => voucherRows(newOne(v, i, date), i % 2 === 1)).join("")}</tbody></table></div>`;
+  };
+  draw();
+  dateEl.addEventListener("change", draw);
+  $("cp-cancel").addEventListener("click", closeModal);
+  $("cp-ok").addEventListener("click", async () => {
+    const date = dateEl.value, m = $("cp-msg");
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { m.textContent = "日付を入れてください。"; return; }
+    const month = monthOf(date);
+    if (isClosed(month) && !window.confirm(`${month}月度は締め済みです。記帳すると、締めたときの残高とずれます。記帳しますか？`)) return;
+    $("cp-ok").disabled = true; $("cp-cancel").disabled = true; m.textContent = "記帳しています…";
+    try {
+      const list = month === state.month ? state.vouchers : await fetchMonthVouchers(month);
+      let seq = maxSeq(list), shoNo = 0;
+      const batch = writeBatch(db), used = {};
+      for (let i = 0; i < vs.length; i++) {
+        const v = vs[i], data = newOne(v, i, date);
+        delete data.id;
+        data.seq = ++seq;
+        if (v.payVia) data.payVia = v.payVia;
+        if (v.sameReason) { data.sameReason = v.sameReason; if (v.sameNote) data.sameNote = v.sameNote; }
+        if (isBizExpense(data)) { shoNo = shoNo ? shoNo + 1 : await newShoNo(month); data.shoNo = shoNo; }
+        data.createdAt = serverTimestamp(); data.updatedAt = serverTimestamp();
+        batch.set(doc(col("vouchers"), "v_" + Date.now().toString(36) + i.toString(36) + Math.random().toString(36).slice(2, 5)), data);
+        if (data.partyId && state.partiesById[data.partyId]) used[data.partyId] = (used[data.partyId] || 0) + 1;
+      }
+      Object.entries(used).forEach(([pid, n]) => batch.update(doc(col("parties"), pid), { lastUsed: date, count: increment(n) }));
+      await batch.commit();
+      state.allVouchers = null; state.lastDate = date; state.month = month;
+      await loadParties(); await loadVouchers();
+      sel.clear(); lastSelId = null;
+      closeModal();
+      renderEntry();
+    } catch (err) {
+      console.error("[まとめて複写]", err);
+      m.textContent = "失敗しました：" + (err.code || err.message);
+      $("cp-ok").disabled = false; $("cp-cancel").disabled = false;
+    }
+  });
 }
 
 
@@ -1386,7 +1503,8 @@ export function openEdit(vo, after, seq) {
     voucher: vo,
     onSaved: () => { closeModal(); done(); },
     onCancel: () => { closeModal(); if (seq) seq.onStop(); },
-    onDeleted: () => { closeModal(); done(); }
+    onDeleted: () => { closeModal(); done(); },
+    onCopy: (s) => { closeModal(); if (seq) seq.onStop(); copyToEntry(s); }
   });
 }
 
@@ -1542,7 +1660,9 @@ function drawSelBar() {
   bar.innerHTML = `<span><strong>${vs.length}件</strong>を選択中（借方計 ¥${yen(total)}）</span>
     <button type="button" class="sub" id="sel-prev">選んだ分をプレビュー</button>
     <button type="button" class="sub" id="sel-print">選んだ分を印刷</button>
+    <button type="button" class="sub" id="sel-copy">複写</button>
     <button type="button" class="sub" id="sel-edit">順に修正</button>
+    <button type="button" class="sub" id="sel-bulk">まとめて修正</button>
     <button type="button" class="sub" id="sel-biz">事業にする</button>
     <button type="button" class="sub" id="sel-life">生活にする</button>
     <button type="button" class="danger" id="sel-del">まとめて削除</button>
@@ -1551,6 +1671,8 @@ function drawSelBar() {
   $("sel-prev").addEventListener("click", previewSelected);
   $("sel-print").addEventListener("click", printSelectedOnly);
   $("sel-edit").addEventListener("click", editSelected);
+  $("sel-copy").addEventListener("click", copySelected);
+  $("sel-bulk").addEventListener("click", () => openBulkEdit(selectedVouchers(), () => { sel.clear(); lastSelId = null; renderEntry(); }, "まとめて修正"));
   $("sel-del").addEventListener("click", deleteSelected);
   $("sel-biz").addEventListener("click", () => retagSelected("biz"));
   $("sel-life").addEventListener("click", () => retagSelected("life"));

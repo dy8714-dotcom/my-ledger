@@ -1,6 +1,6 @@
 // 印刷の整備（I6d）：どの画面でも、ブラウザの「印刷」（Ctrl+P）でA4にきれいに出す
-import { $ } from "./util.js?v=0.2I62";
-import { state } from "./state.js?v=0.2I62";
+import { $ } from "./util.js?v=0.2I63";
+import { state } from "./state.js?v=0.2I63";
 
 const TAB = { entry: "記帳", trial: "試算表", bs: "B/S（貸借対照表）", pl: "P/L（損益計算書）", cf: "C/F（キャッシュフロー）", annual: "年間の表", breakdown: "貸借内訳", ledger: "元帳・検索", monthend: "月末", settings: "設定" };
 let selOnly = false;
@@ -53,6 +53,27 @@ function selectedOnly() {
   flush();
 }
 
+// B/S・P/L・C/F：A4横・白黒で1枚に収める
+function statementPage(view) {
+  document.body.classList.add("stprint");
+  let st = document.getElementById("print-orient");
+  if (!st) { st = document.createElement("style"); st.id = "print-orient"; document.head.appendChild(st); }
+  st.textContent = "@page { size: A4 landscape; margin: 8mm; }";
+  if (view.querySelector("input[data-nosal]:checked")) head().firstChild.textContent += "（給与面を除く）";
+  // 行数が多いとき（内訳を開いたときなど）は、縮小して1枚に収める（1行はおよそ4mm、使える高さはおよそ182mm）
+  const count = (q) => view.querySelectorAll(q).length;
+  let mm = 0;
+  if (state.tab === "bs") {
+    const secs = view.querySelectorAll(".stgrid section");
+    const L = secs[0] ? secs[0].querySelectorAll("tr").length * 4 + 6 : 0;
+    const R = [...secs].slice(1).reduce((s, x) => s + x.querySelectorAll("tr").length * 4 + 7, 0);
+    mm = Math.max(L, R);
+  } else if (state.tab === "pl") {
+    mm = Math.max(0, ...[...view.querySelectorAll(".plprint table")].map((t) => t.querySelectorAll("tr").length * 4));
+  } else mm = count(".cft tr, .tbl.cft tr") * 4 || count(".tbl tr") * 4;
+  if (mm > 182) view.style.zoom = Math.max(0.6, 182 / mm).toFixed(3);
+}
+
 window.addEventListener("beforeprint", () => {
   const view = $("view");
   view.dataset.tab = state.tab || "";
@@ -74,6 +95,7 @@ window.addEventListener("beforeprint", () => {
       if (z < 1) { tb.style.zoom = z.toFixed(3); }
     }
   }
+  if (["bs", "pl", "cf"].includes(state.tab)) statementPage(view);
   if (state.tab === "ledger") ledgerTable();
   if (state.tab === "entry" && selOnly) selectedOnly();
 });
@@ -81,6 +103,8 @@ window.addEventListener("beforeprint", () => {
 window.addEventListener("afterprint", () => {
   const o = document.getElementById("print-orient");
   if (o) o.remove();
+  document.body.classList.remove("stprint");
+  $("view").style.zoom = "";
   const an = document.querySelector(".tbl.an");
   if (an) { an.style.zoom = ""; }
   selOnly = false;

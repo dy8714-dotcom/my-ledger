@@ -6,8 +6,18 @@ export const AUTO_KINDS = ["depr", "valuation", "adjust", "alloc", "closing", "m
 export function applyEdits(v, edits, accountsById, isClosedFn) {
   if (AUTO_KINDS.includes(v.kind)) return { skip: "自動で作られた仕訳（種別：" + v.kind + "）", v, changed: [] };
   if (isClosedFn && isClosedFn(v.month)) return { skip: v.month + "月度は締め済み", v, changed: [] };
-  const out = { partyId: v.partyId, fieldId: v.fieldId, lines: (v.lines || []).map((l) => ({ ...l })) };
+  const out = { partyId: v.partyId, fieldId: v.fieldId, date: v.date, mark: v.mark || "", lines: (v.lines || []).map((l) => { const x = { ...l }; delete x._acc; return x; }) };
   const changed = new Set();
+  if (edits.date && edits.date !== v.date) {
+    const to = edits.date.slice(2, 4) + "." + parseInt(edits.date.slice(5, 7), 10);
+    if (to !== v.month && isClosedFn && isClosedFn(to)) return { skip: "移す先の" + to + "月度は締め済み", v, changed: [] };
+    out.date = edits.date; changed.add("日付");
+  }
+  if (edits.tax !== null && edits.tax !== undefined) out.lines.forEach((l) => { if ((l.tax || 0) !== edits.tax) { l.tax = edits.tax; changed.add("税率"); } });
+  if (edits.mark) {
+    const mk = edits.mark === "none" ? "" : edits.mark;
+    if (mk !== out.mark) { out.mark = mk; changed.add("印"); }
+  }
   if (edits.accFrom && edits.accTo) {
     out.lines.forEach((l) => {
       if (l.side === edits.accFrom.side && l.accId === edits.accFrom.accId && l.accId !== edits.accTo) { l.accId = edits.accTo; changed.add("科目"); }

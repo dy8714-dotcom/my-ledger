@@ -1,8 +1,8 @@
 // C/F（キャッシュフロー）：CF計算書（営業・投資・財務）と、日別の資金の動き（I9a）
-import { state, loadAllVouchers } from "./state.js?v=0.2I62";
-import { $, esc, yen, shiftMonth, showError } from "./util.js?v=0.2I62";
-import { bsAt, compareMonth } from "./statements.js?v=0.2I62";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I62";
+import { state, loadAllVouchers } from "./state.js?v=0.2I63";
+import { $, esc, yen, shiftMonth, showError } from "./util.js?v=0.2I63";
+import { bsAt, compareMonth } from "./statements.js?v=0.2I63";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I63";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const keyOf = (i) => String(Math.floor(i / 12)).padStart(2, "0") + "." + ((i % 12) + 1);
@@ -107,6 +107,30 @@ export function computeCF(list, accountsById, S, E, noSal = false) {
 export function cashBalance(list, accountsById, X) {
   const bs = bsAt(list, accountsById, X);
   return Object.values(accountsById).filter(isCash).reduce((s, a) => s + (bs.bal[a.id] || 0), 0);
+}
+
+// 実質の金額（X月末）：現金・預金に、入る予定・払う予定を足し引きする。②は流動資産−流動負債と同じ
+export function netPosition(list, accountsById, X) {
+  const b = bsAt(list, accountsById, X);
+  const o = { cash: 0, ar: 0, pay: 0, adv: 0, ticket: 0, other: 0, debt: 0 };
+  Object.values(accountsById).forEach((a) => {
+    const v = b.bal[a.id] || 0;
+    if (!v) return;
+    if (a.kind === "asset") {
+      if (isCash(a)) o.cash += v;
+      else if (a.category !== "その他流動資産") return;
+      else if (a.no === 20) o.ar += v;
+      else if (a.no === 21 || a.no === 24) o.ticket += v;
+      else o.other += v;
+    } else if (a.kind === "liability") {
+      if (a.category === "固定負債") o.debt += v;
+      else if (a.no === 38 || a.no === 39) o.adv += v;
+      else o.pay += v;
+    }
+  });
+  o.near = o.cash + o.ar - o.pay - o.adv;
+  o.all = o.near + o.ticket + o.other;
+  return o;
 }
 
 // 日別：月内の全日について 流入・流出・差引・累計
@@ -249,11 +273,30 @@ function drawStmt(list, st, X, Y, Yk, y0, acc) {
   const fcf = cols.map((c) => c.g.op + c.g.inv);
   const check = ns ? `<div class="note">給与面を除いた数字です（給与・税金・社会保険・借入返済・生活費支給を除いています）。現金残高との一致確認は、チェックを外すと出ます。　　フリーキャッシュフロー（営業＋投資）：${yen(fcf[0])}</div>` : `<div class="${ok ? "okbadge" : "warnbadge"}" id="cf-check">現金の増減が、B/Sの現金・預金の増減と ${ok ? "一致 ✓" : "合いません ✗（当月 " + (okC ? "✓" : "✗") + " ／ 比較月 " + (okP ? "✓" : "✗") + " ／ 今年 " + (okY ? "✓" : "✗") + "）"}　　フリーキャッシュフロー（営業＋投資）：${yen(fcf[0])}</div>`;
 
+  // 右側のまとめ
+  const nc = netPosition(list, acc, X), np = netPosition(list, acc, Y);
+  const sgn = (n) => (n === 0 ? `<span class="muted">0</span>` : (n < 0 ? "-" : "") + yen(Math.abs(n)));
+  const nr = (label, f, cls) => `<tr class="${cls || ""}"><td>${label}</td><td class="r num">${sgn(f(np))}</td><td class="r num">${sgn(f(nc))}</td><td class="r num">${dif(f(nc) - f(np))}</td></tr>`;
+  const inc = (label, i) => `<tr><td>${label}</td><td class="r num">${sgn(starts[i])}</td><td class="r num">${sgn(ends[i])}</td><td class="r num"><b>${dif(ends[i] - starts[i])}</b></td></tr>`;
+  const mY = `${(Y % 12) + 1}月末`, mX = `${(X % 12) + 1}月末`;
+  const cg4 = `<colgroup><col style="width:40%"><col style="width:20%"><col style="width:20%"><col style="width:20%"></colgroup>`;
+  const side = `<div class="cfside">
+    <section class="panel nopad"><div class="panel-head"><h3><span class="bar"></span>お金はいくら増えた？</h3></div><table class="tbl tb st">${cg4}<thead><tr><th></th><th class="r">はじめ</th><th class="r">${mX}</th><th class="r">増えた額</th></tr></thead><tbody>
+      ${inc(`${(X % 12) + 1}月の1か月`, 0)}${inc(`${2000 + Math.floor(X / 12)}年の累計`, 2)}</tbody></table></section>
+    <section class="panel nopad"><div class="panel-head"><h3><span class="bar"></span>実質いくら？</h3></div><table class="tbl tb st">${cg4}<thead><tr><th>入る予定・払う予定を反映</th><th class="r">${esc(Math.floor(Y / 12) === Math.floor(X / 12) ? mY : labelOf(Y) + "末")}</th><th class="r">${mX}</th><th class="r">差</th></tr></thead><tbody>
+      ${nr("現金・預金", (o) => o.cash)}${nr("＋ 売掛金", (o) => o.ar)}${nr("− 未払費用など", (o) => -o.pay)}${nr("− 前受金・仮受金", (o) => -o.adv)}
+      ${nr("① 近いうちの実質", (o) => o.near, "sub")}
+      ${nr("＋ 商品券・ポイント", (o) => o.ticket)}${nr("＋ 仮払金など", (o) => o.other)}
+      ${nr("② 実質（流動分すべて）", (o) => o.all, "sub")}
+      ${nr("参考：− 借入金", (o) => -o.debt)}${nr("参考：②から借入を引く", (o) => o.all - o.debt)}
+      </tbody></table></section>
+    <div class="note">月末の残高から出しています（「給与面を除く」に関係なく同じ）。証券・仮想通貨・固定資産は入れていません。</div></div>`;
+
   $("view").innerHTML = bar(st, X, Yk, "stmt") + `<div class="note" style="margin:-4px 0 10px">${check}</div>
-    <section class="panel nopad"><div class="tablewrap"><table class="tbl tb st cft"><colgroup><col style="width:40%"><col style="width:15%"><col style="width:15%"><col style="width:15%"><col style="width:15%"></colgroup>
-      <thead><tr><th>項目</th><th class="r">${esc(labelOf(X))}</th><th class="r">${esc(labelOf(Y))}</th><th class="r">増減</th><th class="r">${2000 + Math.floor(X / 12)}年の累計（1月〜${(X % 12) + 1}月）</th></tr></thead>
+    <div class="cfgrid"><div class="cfmain"><section class="panel nopad"><div class="tablewrap"><table class="tbl tb st cft"><colgroup><col style="width:40%"><col style="width:15%"><col style="width:15%"><col style="width:15%"><col style="width:15%"></colgroup>
+      <thead><tr><th>項目</th><th class="r">${esc(labelOf(X))}</th><th class="r">${esc(labelOf(Y))}</th><th class="r">${st.cmp === "prev" ? "前月との差" : "比較月との差"}</th><th class="r">${2000 + Math.floor(X / 12)}年の累計</th></tr></thead>
       <tbody>${body}</tbody></table></div></section>
-    <div class="note" style="margin-top:8px">現金・預金は0〜19番の科目です。現金が動かない仕訳（評価替え・月割り償却など）は入りません。行の ▸ を押すと、科目ごと（売上・売掛金は取引先ごと）の内訳が開きます。</div>`;
+    <div class="note" style="margin-top:8px">現金・預金は0〜19番の科目です。現金が動かない仕訳（評価替え・月割り償却など）は入りません。行の ▸ を押すと、科目ごと（売上・売掛金は取引先ごと）の内訳が開きます。</div></div>${side}</div>`;
 
   return () => {
     const L = [["区分", "項目", "科目・取引先", labelOf(X), labelOf(Y), "増減", "今年の累計"].map(q).join(",")];
