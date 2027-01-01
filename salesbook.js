@@ -1,12 +1,12 @@
 // 売上帳簿（手順I11j）：売上の記帳（売掛金・前受金・小口現金の自動振り分け）／売掛金の入金／前受金の精算／取引先ごとの設定
-import { askPost } from "./confirm.js?v=0.2I71";
-import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I71";
-import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I71";
-import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I71";
+import { askPost } from "./confirm.js?v=0.2I72";
+import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I72";
+import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I72";
+import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I72";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { partyBalancesAuto, partyBalances } from "./settle.js?v=0.2I71";
-import { shiftBusiness, holidayName, isYearEnd } from "./holidays.js?v=0.2I71";
-import { askClosedConfirm } from "./monthend.js?v=0.2I71";
+import { partyBalancesAuto, partyBalances } from "./settle.js?v=0.2I72";
+import { shiftBusiness, holidayName, isYearEnd } from "./holidays.js?v=0.2I72";
+import { askClosedConfirm } from "./monthend.js?v=0.2I72";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 const fmtMD = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8, 10), 10)}`;
@@ -252,6 +252,7 @@ async function writeSalesDrafts() { await setDoc(doc(col("meta"), "salesDrafts")
 let STAB = "sale";
 let PENDING = ""; // お知らせから来たとき、強調する入金のキー
 export function presetSalesPay(key) { STAB = "pay"; PENDING = key || ""; }
+export function presetSalesPre() { STAB = "pre"; PENDING = ""; }
 const TABS = [["sale", "売上を記帳"], ["pay", "売掛金の入金"], ["pre", "前受金の精算"], ["set", "取引先の設定"]];
 const tabsHtml = () => `<div class="subtabs">${TABS.map(([k, n]) => `<button type="button" data-st="${k}" class="${STAB === k ? "active" : ""}">${n}</button>`).join("")}</div>`;
 

@@ -1,6 +1,6 @@
 // 補助科目（手順J56）：標準の一覧、利用者の追加、行の補助科目の名前、ポイントの内訳の自動計算
 // 仕訳の行には line.sub = { id, name } を付ける。一覧の変更は meta/subaccounts に科目の番号ごとに保存する
-import { state } from "./state.js?v=0.2I71";
+import { state } from "./state.js?v=0.2I72";
 
 const FOOD = [["食材", 8], ["惣菜・弁当・パン", 8], ["お菓子・デザート", 8], ["飲み物", 8], ["お酒", 10], ["その他", 0]];
 const plain = (...n) => n.map((x) => [x, 0]);

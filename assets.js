@@ -1,8 +1,8 @@
 // 月割り償却（手順I2a）：資産の登録と予定表
-import { askPost } from "./confirm.js?v=0.2I71";
-import { closeMeta } from "./closemeta.js?v=0.2I71";
-import { state, col, db, loadAssets, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I71";
-import { $, esc, yen, ymd, openModal, closeModal, showError } from "./util.js?v=0.2I71";
+import { askPost } from "./confirm.js?v=0.2I72";
+import { closeMeta } from "./closemeta.js?v=0.2I72";
+import { state, col, db, loadAssets, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I72";
+import { $, esc, yen, ymd, openModal, closeModal, showError } from "./util.js?v=0.2I72";
 import { doc, addDoc, updateDoc, writeBatch, getDoc, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 // ---------- 計算（画面に依存しない部分） ----------

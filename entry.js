@@ -1,35 +1,35 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { askPost } from "./confirm.js?v=0.2I71";
-import { subBalances, ASK_NOS } from "./subbal.js?v=0.2I71";
-import { listFor, activeFor, subName, taxFor } from "./subcore.js?v=0.2I71";
-import { addSub } from "./subaccounts.js?v=0.2I71";
-import { loadAssets, state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I71";
-import { downloadFullBackup } from "./backup.js?v=0.2I71";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I71";
-import { printSelectedOnly } from "./print.js?v=0.2I71";
-import { openBulkEdit } from "./bulkedit.js?v=0.2I71";
-import { renderSideBal } from "./sidebal.js?v=0.2I71";
-import { renderSideBud } from "./sidebud.js?v=0.2I71";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I71";
-import { savePatterns } from "./patsettings.js?v=0.2I71";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I71";
-import { sameAsLast } from "./inputhist.js?v=0.2I71";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth, MONTHEND_KINDS } from "./kinds.js?v=0.2I71";
+import { askPost } from "./confirm.js?v=0.2I72";
+import { subBalances, ASK_NOS } from "./subbal.js?v=0.2I72";
+import { listFor, activeFor, subName, taxFor } from "./subcore.js?v=0.2I72";
+import { addSub } from "./subaccounts.js?v=0.2I72";
+import { loadAssets, state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I72";
+import { downloadFullBackup } from "./backup.js?v=0.2I72";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I72";
+import { printSelectedOnly } from "./print.js?v=0.2I72";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I72";
+import { renderSideBal } from "./sidebal.js?v=0.2I72";
+import { renderSideBud } from "./sidebud.js?v=0.2I72";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I72";
+import { savePatterns } from "./patsettings.js?v=0.2I72";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I72";
+import { sameAsLast } from "./inputhist.js?v=0.2I72";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth, MONTHEND_KINDS } from "./kinds.js?v=0.2I72";
 export const SAME_REASONS = [["alloc", "家事按分（生活で払った費用の事業分を、経費にする）"], ["allocback", "按分のやり直し・戻し"], ["bizlife", "事業と生活の付け替え"], ["asset", "固定資産の事業への用途変更"], ["taxoff", "税の充当（還付金・過誤納金を納付に充てる）"], ["taxrate", "税率の付け替え（8%・10%の訂正）"], ["cancel", "返品・値引き・取消"], ["party", "分野・取引先の付け替え"], ["yearend", "期末の調整（事業割合の改定など）"], ["other", "その他（自分で理由を書く。書かなくても登録できます）"]];
-import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I71";
-import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I71";
-import { renderRecBanner } from "./recurring.js?v=0.2I71";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I71";
-import { askClosedConfirm } from "./monthend.js?v=0.2I71";
-import { isClosed } from "./state.js?v=0.2I71";
+import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I72";
+import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I72";
+import { renderRecBanner } from "./recurring.js?v=0.2I72";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I72";
+import { askClosedConfirm } from "./monthend.js?v=0.2I72";
+import { isClosed } from "./state.js?v=0.2I72";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I71";
-import { candidates, relevantNos } from "./settle.js?v=0.2I71";
-import { createCombo } from "./combo.js?v=0.2I71";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I71";
+  from "./util.js?v=0.2I72";
+import { candidates, relevantNos } from "./settle.js?v=0.2I72";
+import { createCombo } from "./combo.js?v=0.2I72";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I72";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I71";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I72";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
@@ -122,7 +122,7 @@ let entryApi = null; // 上の入力欄に、定期支払などの下書きを�
 
 function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, onCopy }) {
   const isEdit = !!voucher;
-  let draftRecId = null;
+  let draftRecId = null, draftRecMonth = "";
   root.innerHTML = `
     ${isEdit ? "" : '<div class="draftbar" data-k="draftbar" hidden></div>'}
     <div class="vgrid">
@@ -822,17 +822,17 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     memoEl.value = d.memo || ""; amountEl.value = d.amount ? String(d.amount) : ""; markEl.value = d.mark || "";
     taxEl.value = String(d.tax || 0); taxTouched = true;
     bizEl.value = d.biz === "biz" ? "biz" : "life"; bizAmtEl.value = ""; bizMemoEl.value = ""; bizTouched = true; updateBizUI();
-    draftRecId = d.recId || null;
+    draftRecId = d.recId || null; draftRecMonth = d.recMonth || "";
     retax();
     updateSeq();
-    msg(d.recId ? "定期支払の下書きです。金額を確かめて「登録」を押してください。" : "");
+    msg(d.recId ? "定期支払の下書きです。金額を確かめて「プレビュー」を押してください。" : "");
     root.scrollIntoView({ block: "start", behavior: "smooth" });
     amountEl.focus(); amountEl.select();
   }
   if (!isEdit) entryApi = { fill: fillDraft };
 
   function resetForNext() {
-    draftRecId = null;
+    draftRecId = null; draftRecMonth = "";
     leaveDetail();
     autoMemo = null;
     debit.clear(); credit.clear(); field.clear(); party.clear();
@@ -1155,7 +1155,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
         updatedAt: serverTimestamp()
       };
       if (dueDate && oweLine) data.dueDate = dueDate; else if (isEdit && voucher.dueDate) data.dueDate = deleteField();
-      if (!isEdit && draftRecId) data.recId = draftRecId;
+      if (!isEdit && draftRecId) { data.recId = draftRecId; if (draftRecMonth) data.recMonth = draftRecMonth; }
       if (autoME) { if (!meWrap.hidden) data.notME = meEl.checked ? deleteField() : true; } // 種別はそのまま、月次決算かどうかだけを切り替える
       else if (!meWrap.hidden) { if (meEl.checked) data.kind = "monthend"; else if (isEdit && voucher.kind === "monthend") data.kind = deleteField(); }
       if (!viaWrap.hidden && viaEl.value) data.payVia = viaEl.value; else if (isEdit && voucher.payVia && voucher.kind !== "bnpl") data.payVia = deleteField();
@@ -1258,7 +1258,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
       fieldId: field.getValue().id || "", partyId: pv.id || "", partyNew: pv.newName || "",
       memo: memoEl.value, amount: amountEl.value, tax: taxEl.value, taxTouched,
       biz: bizEl.value, bizTouched, bizAmt: bizAmtEl.value, bizMemo: bizMemoEl.value,
-      mark: markEl.value, via: viaEl.value, tk: { ...tk }, sv: { ...sv }, remember: rememberEl.checked, detail, recId: draftRecId || "",
+      mark: markEl.value, via: viaEl.value, tk: { ...tk }, sv: { ...sv }, remember: rememberEl.checked, detail, recId: draftRecId || "", recMonth: draftRecMonth,
       rows: rows.map((r) => ({ side: r.sideEl.value, accId: r.acc.getValue().id || "", amount: r.amountEl.value, tax: r.taxEl.value, biz: r.bizEl.value, memo: r.memoEl.value, sub: r.sub ? { id: r.sub.id, name: r.sub.name } : null }))
     };
   }
@@ -1274,7 +1274,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     taxEl.value = s.tax || "0"; taxTouched = !!s.taxTouched;
     bizEl.value = s.biz || "life"; bizTouched = !!s.bizTouched; bizAmtEl.value = s.bizAmt || ""; bizMemoEl.value = s.bizMemo || "";
     updateBizUI();
-    draftRecId = s.recId || null;
+    draftRecId = s.recId || null; draftRecMonth = s.recMonth || "";
     sv = { debit: null, credit: null, ...(s.sv || {}) };
     tk = s.tk ? { id: s.tk.id || "", qty: s.tk.qty || 0, paid: s.tk.paid || 0 } : { id: "", qty: 0, paid: 0 };
     if (s.detail && (s.rows || []).length) {

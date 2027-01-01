@@ -1,8 +1,8 @@
 // 補助科目の保存と、設定の画面（手順J56）
-import { state, col } from "./state.js?v=0.2I71";
-import { $, esc, hk, showError } from "./util.js?v=0.2I71";
+import { state, col } from "./state.js?v=0.2I72";
+import { $, esc, hk, showError } from "./util.js?v=0.2I72";
 import { setDoc, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { listFor, FOOD_NOS } from "./subcore.js?v=0.2I71";
+import { listFor, FOOD_NOS } from "./subcore.js?v=0.2I72";
 
 export async function saveList(no, list) {
   const lists = { ...(state.subLists || {}), [no]: list };

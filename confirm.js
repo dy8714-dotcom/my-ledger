@@ -1,9 +1,12 @@
 // 仕訳を作る前の共通プレビュー（手順J62）。分野と取引先を確かめて、直してから登録する
-import { state, col, db, loadAllVouchers, loadParties } from "./state.js?v=0.2I71";
-import { esc, hk } from "./util.js?v=0.2I71";
-import { previewTableHtml } from "./entry.js?v=0.2I71";
+import { state, col, db, loadAllVouchers, loadParties } from "./state.js?v=0.2I72";
+import { esc, hk } from "./util.js?v=0.2I72";
+import { previewTableHtml } from "./entry.js?v=0.2I72";
 import { doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
+// 科目・金額・補助科目がすべて同じなら、同じ仕訳
+const full = (lines) => (lines || []).map((l) => [l.side, l.accId, l.amount, (l.sub && l.sub.id) || "", l.biz === "biz" ? "b" : ""].join(":")).sort().join("|");
+export const sameEntry = (old, lines, date) => !!old && !old.deleted && old.date === date && full(old.lines) === full(lines);
 const sig = (v, side) => (v.lines || []).filter((l) => !side || l.side === side).map((l) => l.side[0] + l.accId).sort().join();
 // 同じ形の仕訳で、いちばん最近に使った分野・取引先を、初めの値にする
 export function fillDefaults(v, history) {
@@ -28,10 +31,13 @@ async function newParty(name, fieldId) {
 // fixed：分野・取引先を画面で直させない（手入力の記帳）。cancels：取り消される仕訳の説明
 export async function askPost(vouchers, { fixed = false, cancels = [], note = "" } = {}) {
   if (!vouchers.length && !cancels.length) return true;
+  let twins = [];
   if (!fixed) {
     let history = state.allVouchers;
     if (!history) { try { history = await loadAllVouchers(); } catch (e) { history = []; } }
     vouchers.forEach((v) => fillDefaults(v, history));
+    // 同じ日・同じ科目と金額の仕訳が、もうある（別の仕訳として、2回目になる）
+    twins = vouchers.map((v) => (history || []).find((x) => x.id !== v.id && sameEntry(x, v.lines, v.date) && (!v.partyId || x.partyId === v.partyId))).filter(Boolean);
   }
   const draft = vouchers.map((v) => ({ fieldId: v.fieldId || "", party: v._partyName || ((state.partiesById || {})[v.partyId] || {}).name || "" }));
   const table = (v, i) => {
@@ -47,6 +53,7 @@ export async function askPost(vouchers, { fixed = false, cancels = [], note = ""
     ${cancels.length ? `<div class="askbox"><p>次の仕訳は<strong>取り消します</strong>：${cancels.map(esc).join("、")}</p></div>` : ""}
     ${vouchers.map((v, i) => `<div class="pcitem" data-i="${i}">${fixed ? "" : `<div class="pcedit"><label>分野 <select data-pf="${i}">${fields(i)}</select></label><label>取引先 <input type="text" data-pp="${i}" list="pc-parties" value="${esc(draft[i].party)}" autocomplete="off"></label></div>`}<div class="pctable">${table(v, i)}</div></div>`).join("")}
     ${fixed ? "" : `<datalist id="pc-parties">${(state.parties || []).filter((p) => !p.hidden).map((p) => `<option value="${esc(p.name)}"></option>`).join("")}</datalist>`}
+    ${twins.length ? `<div class="askbox"><p><strong class="ng">⚠ 同じ内容の仕訳が、もう登録されています（${twins.map((x) => esc(`${x.month}-${x.seq}`)).join("、")}）。</strong>このまま登録すると、2回分になります。</p><label class="pctwin"><input type="checkbox" data-twin> 別の取引なので、もう1件登録する</label></div>` : ""}
     <p class="dlg-error" hidden></p>
     <div class="actions"><button type="button" class="sub" data-pc="back">戻って直す</button><button type="button" class="primary" data-pc="ok">この内容で登録</button></div></div>`;
   document.body.appendChild(el);
@@ -67,6 +74,8 @@ export async function askPost(vouchers, { fixed = false, cancels = [], note = ""
     el.querySelector('[data-pc="back"]').addEventListener("click", () => done(false));
     el.querySelector('[data-pc="ok"]').addEventListener("click", async () => {
       if (busy) return;
+      const tw = el.querySelector("[data-twin]");
+      if (tw && !tw.checked) return err("同じ内容の仕訳があります。本当にもう1件登録するときだけ、上のチェックを入れてください。");
       if (!fixed) {
         const n = draft.findIndex((x) => !x.fieldId || !x.party);
         if (n >= 0) return err(`${n + 1}件目の${draft[n].fieldId ? "取引先" : "分野"}が空欄です。入れてください。`);

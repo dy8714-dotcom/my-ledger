@@ -1,8 +1,8 @@
 // 後払い（手順I11g）：Paidy・メルペイスマート払いなどの後払い会社と、引落の予定・記帳
-import { askPost } from "./confirm.js?v=0.2I71";
-import { state, col, db, fetchMonthVouchers, loadVouchers, loadAllVouchers, isClosed } from "./state.js?v=0.2I71";
-import { $, esc, yen, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I71";
-import { shiftBusiness, offReason } from "./holidays.js?v=0.2I71";
+import { askPost } from "./confirm.js?v=0.2I72";
+import { state, col, db, fetchMonthVouchers, loadVouchers, loadAllVouchers, isClosed } from "./state.js?v=0.2I72";
+import { $, esc, yen, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I72";
+import { shiftBusiness, offReason } from "./holidays.js?v=0.2I72";
 import { doc, getDocs, setDoc, updateDoc, serverTimestamp, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);

@@ -1,10 +1,10 @@
 // 貸借の内訳を補助科目で管理する（手順J60）：残高の計算、過去の分の割り当て、金融資産・その他銀行の割り当てと月末の実際の残高
-import { state, col, db, isClosed, loadVouchers } from "./state.js?v=0.2I71";
-import { $, esc, yen, ymd, openModal, closeModal } from "./util.js?v=0.2I71";
+import { state, col, db, isClosed, loadVouchers } from "./state.js?v=0.2I72";
+import { $, esc, yen, ymd, openModal, closeModal } from "./util.js?v=0.2I72";
 import { doc, getDoc, setDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { listFor, activeFor, subName } from "./subcore.js?v=0.2I71";
-import { postAdjust, adjId } from "./balance.js?v=0.2I71";
-import { postEval, evalId } from "./monthend.js?v=0.2I71";
+import { listFor, activeFor, subName } from "./subcore.js?v=0.2I72";
+import { postAdjust, adjId } from "./balance.js?v=0.2I72";
+import { postEval, evalId } from "./monthend.js?v=0.2I72";
 
 export const ACT_NOS = [18, 26, 27, 28, 29, 30]; // 月末に実際の残高（評価額）を入れて合わせる科目
 export const ASK_NOS = [18, 22, 26, 27, 28, 29, 30]; // 記帳で補助科目がないときに確かめる科目

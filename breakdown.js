@@ -1,16 +1,16 @@
 // 貸借内訳（9章・I8a）：科目の残高と、内訳（取引先ごと・固定資産ごと）の合計を照合する
-import { itemName, openingName, subBalances, allocOf, openAssign, openAllocate, openActual, ACT_NOS } from "./subbal.js?v=0.2I71";
-import { subName, prefillPoints, pointDeltas } from "./subcore.js?v=0.2I71";
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I71";
-import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I71";
+import { itemName, openingName, subBalances, allocOf, openAssign, openAllocate, openActual, ACT_NOS } from "./subbal.js?v=0.2I72";
+import { subName, prefillPoints, pointDeltas } from "./subcore.js?v=0.2I72";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I72";
+import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I72";
 import { setDoc, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { bsAt } from "./statements.js?v=0.2I71";
-import { openReassign } from "./settle.js?v=0.2I71";
-import { prefillRows, ticketById, ticketDeltas } from "./tickets.js?v=0.2I71";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I71";
-import { accruedRows, activeLoans, balanceAfter, endMonth } from "./loancore.js?v=0.2I71";
-import { loadLoans } from "./payments.js?v=0.2I71";
-import { reloadBnpl } from "./bnpl.js?v=0.2I71";
+import { bsAt } from "./statements.js?v=0.2I72";
+import { openReassign } from "./settle.js?v=0.2I72";
+import { prefillRows, ticketById, ticketDeltas } from "./tickets.js?v=0.2I72";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I72";
+import { accruedRows, activeLoans, balanceAfter, endMonth } from "./loancore.js?v=0.2I72";
+import { loadLoans } from "./payments.js?v=0.2I72";
+import { reloadBnpl } from "./bnpl.js?v=0.2I72";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const labelOf = (idx) => `${2000 + Math.floor(idx / 12)}年${(idx % 12) + 1}月`;

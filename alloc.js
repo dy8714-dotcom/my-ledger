@@ -1,10 +1,10 @@
 // 按分（手順I12b）：生活の経費のうち事業にあたる分を、科目×月で1件の仕訳（種別：按分）にして移す
-import { askPost } from "./confirm.js?v=0.2I71";
-import { closeMeta, closePartyId } from "./closemeta.js?v=0.2I71";
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadAllocRules, loadParties, isClosed } from "./state.js?v=0.2I71";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, openModal, closeModal, showError } from "./util.js?v=0.2I71";
+import { askPost, sameEntry } from "./confirm.js?v=0.2I72";
+import { closeMeta, closePartyId } from "./closemeta.js?v=0.2I72";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadAllocRules, loadParties, isClosed } from "./state.js?v=0.2I72";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, openModal, closeModal, showError } from "./util.js?v=0.2I72";
 import { doc, setDoc, updateDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { previewTableHtml } from "./entry.js?v=0.2I71";
+import { previewTableHtml } from "./entry.js?v=0.2I72";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const ALLOC_CANDIDATES = [71, 56, 68]; // 通信費・車両費・ソフト・AI利用料
@@ -129,7 +129,9 @@ export async function postAllocMany(groups) {
     let seqBase = Math.max(cur.maxSeqAll || 0, ...cur.map((v) => Number(v.seq) || 0), 0);
     for (const it of items) {
       const ref = doc(col("vouchers"), allocVid(it.acc.no, month));
-      if (it.lines) {
+      if (it.lines && sameEntry(it.existing, it.lines, date)) {
+        msgs.push(`${it.acc.no}${hk(it.acc.name)}：登録済みと同じ（そのまま）`);
+      } else if (it.lines) {
         const seq = it.existing ? it.existing.seq : ++seqBase;
         const meta = await closeMeta({ kind: "alloc", lines: it.lines }, it.existing);
         queue.push([ref, { month, seq, date, entryDate: today, late: today > date, ...meta, mark: "", kind: "alloc", batchId: `alloc-${month}`, sameReason: "alloc", lines: it.lines, deleted: deleteField(), deletedAt: deleteField(), updatedAt: serverTimestamp(), ...(it.existing ? {} : { createdAt: serverTimestamp() }) }]);
@@ -230,7 +232,7 @@ export async function renderAlloc(view) {
       if (isClosed(month) && !window.confirm(`${month}月度は「締め済み」です。ここに仕訳を作ると、締めた時の残高とずれます。続けますか？`)) return;
       const ms = await postAlloc(items, month);
       if (ms === null) return;
-      await renderAlloc(view); const m = $("al-msg"); if (m) m.textContent = "登録しました。" + ms.join("　");
+      await renderAlloc(view); const m = $("al-msg"); if (m) m.textContent = (ms.every((t) => t.includes("そのまま")) ? "新しく登録するものはありません（同じ内容は、二重に登録しません）。" : "登録しました。") + ms.join("　");
     } catch (err) { console.error("[按分]", err); msg("失敗しました：" + (err.code || err.message)); }
   });
   $("al-past").addEventListener("click", () => pastDialog(view, all));

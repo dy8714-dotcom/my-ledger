@@ -1,9 +1,9 @@
 // 定期支払（I7a）：☆定額・★変動・◇年払い・◆外貨 の登録と、記帳画面の「未記帳のお知らせ」
-import { state, col, db, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I71";
-import { $, esc, hk, yen, parseAmount, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I71";
+import { state, col, db, loadRecurring, loadAllVouchers, fetchMonthVouchers } from "./state.js?v=0.2I72";
+import { $, esc, hk, yen, parseAmount, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I72";
 import { doc, setDoc, deleteDoc, writeBatch, serverTimestamp, updateDoc, arrayUnion, arrayRemove } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { fromTemplate } from "./patterns.js?v=0.2I71";
-import { offReason, shiftBusiness } from "./holidays.js?v=0.2I71";
+import { fromTemplate } from "./patterns.js?v=0.2I72";
+import { offReason, shiftBusiness } from "./holidays.js?v=0.2I72";
 
 export const MARKS = ["☆", "★", "◇", "◆"];
 const MARK_NAME = { "☆": "定額・毎月", "★": "金額が変わる・毎月", "◇": "年払い", "◆": "外貨建て・毎月" };
@@ -64,8 +64,20 @@ export function matchesRec(rec, v) {
   return dl && cl && (!rec.mark || v.mark === rec.mark);
 }
 
-export function isDone(rec, vouchers) {
-  return vouchers.some((v) => matchesRec(rec, v));
+// ---------- 支払日が次の月にずれる分（手順J63） ----------
+export const stepMonth = (m, n) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); const i = y * 12 + (mm - 1) + n; return `${String(Math.floor(i / 12)).padStart(2, "0")}.${(i % 12) + 1}`; };
+// この月度の支払日が、次の月にずれるか
+export const isNextMonth = (rec, month) => monthOf(dueDate(rec, month)) === stepMonth(month, 1);
+// この仕訳が、どの月度の分の支払いか（recMonth がなければ、前の月度からずれた支払日までの仕訳は、前の月度の分）
+export function targetMonth(rec, v) {
+  if (v.recMonth) return v.recMonth;
+  const p = stepMonth(v.month, -1);
+  if (isDue(rec, p) && isNextMonth(rec, p) && v.date <= dueDate(rec, p) && !(rec.paidMonths || []).includes(p)) return p;
+  return v.month;
+}
+
+export function isDone(rec, vouchers, month) {
+  return vouchers.some((v) => matchesRec(rec, v) && (!month || targetMonth(rec, v) === month));
 }
 
 // ---------- 見積もり（最低ライン／直近実績／見込み／年間換算）。固定費だけ ----------
@@ -113,9 +125,15 @@ export function monthStatus(recs, month, vouchers, today) {
     const date = dueDate(r, month);
     // 支払いが翌月にずれたなどで、この月度の仕訳には無いが払い済みのものは、手動で「記帳済み」にできる（rec.paidMonths）
     const manual = (r.paidMonths || []).includes(month);
-    const done = manual || isDone(r, vouchers);
-    return { rec: r, date, base: baseDate(r, month), reason: shiftReason(r, month), done, manual, overdue: !done && date < today };
+    const done = manual || isDone(r, vouchers, month);
+    return { rec: r, month, date, next: isNextMonth(r, month), base: baseDate(r, month), reason: shiftReason(r, month), done, manual, overdue: !done && date < today };
   }).sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// 前の月度の分で、支払日がこの月度にずれたもの（この月度の一覧の先頭に出す）
+export function carriedIn(recs, month, vouchers, today) {
+  const p = stepMonth(month, -1);
+  return monthStatus(recs, p, vouchers, today).filter((s) => s.next).map((s) => ({ ...s, carried: true }));
 }
 
 // 毎月かかる金額の目安：固定費（☆★◆）の月額合計、◇は12か月に均した額
@@ -344,41 +362,60 @@ async function openCandidates() {
 }
 
 // ---------- 記帳画面の「今月の定期支払」 ----------
-export function renderRecBanner(el, onDraft) {
+export function renderRecBanner(el, onDraft, extra) {
   if (!el) return;
   const recs = state.recurring || [];
   if (!recs.length) { el.hidden = true; el.innerHTML = ""; return; }
   const today = ymd(new Date());
-  const st = monthStatus(recs, state.month, state.vouchers, today);
-  const todo = st.filter((s) => !s.done);
+  const month = state.month, list = extra && extra.month === month ? state.vouchers.concat(extra.list) : state.vouchers;
+  const st = [...carriedIn(recs, month, list, today), ...monthStatus(recs, month, list, today)];
+  // 支払日が次の月・前の月から来た分があるときは、前後の月度の仕訳も読んでから描き直す
+  if (!extra && st.some((s) => s.next || s.carried)) {
+    Promise.all([fetchMonthVouchers(stepMonth(month, -1)), fetchMonthVouchers(stepMonth(month, 1))])
+      .then(([p, n]) => { if (el.isConnected && state.month === month) renderRecBanner(el, onDraft, { month, list: p.concat(n) }); })
+      .catch((e) => console.error("[定期支払の前後の月]", e));
+  }
+  const confirmed = (s) => !s.carried && s.next && !s.done && (s.rec.confirmMonths || []).includes(month);
+  const todo = st.filter((s) => !s.done && !confirmed(s));
+  const nConf = st.filter(confirmed).length;
   if (!st.length) { el.hidden = true; el.innerHTML = ""; return; }
   const over = todo.filter((s) => s.overdue).length;
   const md = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8, 10), 10)}`;
   el.hidden = false;
   el.className = "bkbanner rcbanner" + (over ? " warn" : "");
-  el.innerHTML = `<details ${state.recOpen ? "open" : ""}><summary><strong>${esc(state.month)}月度の定期支払</strong>　${todo.length ? `未記帳 ${todo.length}件${over ? `（うち支払日を過ぎたもの ${over}件）` : ""}` : "すべて記帳済み ✓"}　<span class="note">全${st.length}件</span></summary>
+  el.innerHTML = `<details ${state.recOpen ? "open" : ""}><summary><strong>${esc(state.month)}月度の定期支払</strong>　${todo.length ? `未記帳 ${todo.length}件${over ? `（うち支払日を過ぎたもの ${over}件）` : ""}` : "すべて記帳済み ✓"}${nConf ? `　<span class="note">翌月払いを確認済み ${nConf}件</span>` : ""}　<span class="note">全${st.length}件</span></summary>
     <table class="tbl" style="min-width:0;margin-top:6px"><tbody>${st.map((s, i) => `<tr class="${s.done ? "done" : s.overdue ? "over" : ""}">
-      <td class="num">${esc(s.rec.mark || "")}</td><td>${esc(s.rec.name)}</td><td class="num">${md(s.date)}${s.reason ? `<span class="chg">${md(s.base)} ${esc(s.reason)}のため</span>` : ""}</td>
+      <td class="num">${esc(s.rec.mark || "")}</td><td>${esc(s.rec.name)}${s.carried ? ` <span class="chg">${monthNo(s.month)}月度分</span>` : ""}</td><td class="num">${md(s.date)}${s.reason ? `<span class="chg">${md(s.base)} ${esc(s.reason)}のため</span>` : ""}</td>
       <td class="amt num">${s.rec.mark === "★" || s.rec.mark === "◆" ? "約" : ""}${yen(s.rec.amount || 0)}</td>
-      <td>${s.manual ? "記帳済み ✓（手動）" : s.done ? "記帳済み ✓" : s.overdue ? `<span class="late-txt">支払日を過ぎています</span>` : "予定"}</td>
+      <td>${s.manual ? "記帳済み ✓（手動）" : s.done ? "記帳済み ✓" : confirmed(s) ? `<span class="ok">確認済み</span>（翌月 ${md(s.date)} に支払い）` : s.overdue ? `<span class="late-txt">支払日を過ぎています</span>` : s.next && !s.carried ? "予定（翌月払い）" : "予定"}</td>
       <td class="sub2">${esc(s.rec.note || explainRule(s.rec))}</td>
-      <td>${s.manual ? `<button type="button" class="sub" data-undo="${i}">手動の印を外す</button>` : s.done ? "" : `<button type="button" class="sub" data-i="${i}">記帳する</button>${s.date <= today ? ` <button type="button" class="sub" data-paid="${i}" title="別の月度に記帳した・記帳の必要がないなど、この月度では記帳しないものを済みにします">記帳済み</button>` : ""}`}</td></tr>`).join("")}</tbody></table></details>`;
+      <td>${s.manual ? `<button type="button" class="sub" data-undo="${i}">手動の印を外す</button>` : s.done ? "" : `<button type="button" class="sub" data-i="${i}">記帳する</button>${s.next && !s.carried ? (confirmed(s) ? ` <button type="button" class="sub" data-conf="${i}" data-on="0">確認を取り消す</button>` : ` <button type="button" class="sub" data-conf="${i}" data-on="1" title="翌月に支払うことを確認して、この月度の未記帳から外します。翌月の一覧の先頭に出ます">確認済み</button>`) : ""}${s.date <= today ? ` <button type="button" class="sub" data-paid="${i}" title="別の月度に記帳した・記帳の必要がないなど、この月度では記帳しないものを済みにします">記帳済み</button>` : ""}`}</td></tr>`).join("")}</tbody></table></details>`;
   const dt = el.querySelector("details"); if (dt) dt.addEventListener("toggle", () => { state.recOpen = dt.open; });
   el.querySelectorAll("button[data-paid],button[data-undo]").forEach((b) => b.addEventListener("click", async () => {
     const s = st[Number(b.dataset.paid ?? b.dataset.undo)], on = b.dataset.paid !== undefined;
-    if (on && !confirm(`「${s.rec.name}」（${md(s.date)}分）を、${state.month}月度では「記帳済み」にします。\n仕訳は作りません。別の月度に記帳した場合などに使います。よろしいですか？`)) return;
+    if (on && !confirm(`「${s.rec.name}」（${md(s.date)}分）を、${s.month}月度では「記帳済み」にします。\n仕訳は作りません。別の月度に記帳した場合などに使います。よろしいですか？`)) return;
     b.disabled = true;
     try {
-      await updateDoc(doc(col("recurring"), s.rec.id), { paidMonths: on ? arrayUnion(state.month) : arrayRemove(state.month), updatedAt: serverTimestamp() });
+      await updateDoc(doc(col("recurring"), s.rec.id), { paidMonths: on ? arrayUnion(s.month) : arrayRemove(s.month), updatedAt: serverTimestamp() });
       const r = (state.recurring || []).find((x) => x.id === s.rec.id);
-      if (r) { const set = new Set(r.paidMonths || []); if (on) set.add(state.month); else set.delete(state.month); r.paidMonths = [...set]; }
-      renderRecBanner(el, onDraft);
+      if (r) { const set = new Set(r.paidMonths || []); if (on) set.add(s.month); else set.delete(s.month); r.paidMonths = [...set]; }
+      renderRecBanner(el, onDraft, extra);
+    } catch (err) { b.disabled = false; showError("できませんでした：" + (err.code || err.message)); }
+  }));
+  el.querySelectorAll("button[data-conf]").forEach((b) => b.addEventListener("click", async () => {
+    const s = st[Number(b.dataset.conf)], on = b.dataset.on === "1";
+    b.disabled = true;
+    try {
+      await updateDoc(doc(col("recurring"), s.rec.id), { confirmMonths: on ? arrayUnion(s.month) : arrayRemove(s.month), updatedAt: serverTimestamp() });
+      const r = (state.recurring || []).find((x) => x.id === s.rec.id);
+      if (r) { const set = new Set(r.confirmMonths || []); if (on) set.add(s.month); else set.delete(s.month); r.confirmMonths = [...set]; }
+      renderRecBanner(el, onDraft, extra);
     } catch (err) { b.disabled = false; showError("できませんでした：" + (err.code || err.message)); }
   }));
   el.querySelectorAll("button[data-i]").forEach((b) => b.addEventListener("click", () => {
     const s = st[Number(b.dataset.i)];
     onDraft({
-      recId: s.rec.id, date: s.date, debitId: s.rec.debitId, creditId: s.rec.creditId, fieldId: s.rec.fieldId || "", partyId: s.rec.partyId || "",
+      recId: s.rec.id, recMonth: s.month, date: s.date, debitId: s.rec.debitId, creditId: s.rec.creditId, fieldId: s.rec.fieldId || "", partyId: s.rec.partyId || "",
       amount: s.rec.amount || 0, tax: s.rec.tax || 0, mark: s.rec.mark || "", biz: s.rec.biz || "life", memo: fromTemplate(s.rec.memo || s.rec.name, s.date)
     });
   }));

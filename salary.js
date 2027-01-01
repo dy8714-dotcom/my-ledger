@@ -1,13 +1,13 @@
 // 給与入力（手順I11b）：給与明細と同じ並びで入力し、複合仕訳を1枚作る（kind="salary"）
-import { askPost } from "./confirm.js?v=0.2I71";
-import { renderGensen } from "./gensen.js?v=0.2I71";
-import { salarySheetHtml, printPages } from "./salprint.js?v=0.2I71";
-import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I71";
-import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I71";
-import { renderTax } from "./residenttax.js?v=0.2I71";
-import { renderClean } from "./salaryclean.js?v=0.2I71";
-import { renderSalarySim } from "./salarysim.js?v=0.2I71";
-import { shiftBusiness } from "./holidays.js?v=0.2I71";
+import { askPost } from "./confirm.js?v=0.2I72";
+import { renderGensen } from "./gensen.js?v=0.2I72";
+import { salarySheetHtml, printPages } from "./salprint.js?v=0.2I72";
+import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I72";
+import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I72";
+import { renderTax } from "./residenttax.js?v=0.2I72";
+import { renderClean } from "./salaryclean.js?v=0.2I72";
+import { renderSalarySim } from "./salarysim.js?v=0.2I72";
+import { shiftBusiness } from "./holidays.js?v=0.2I72";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);

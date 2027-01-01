@@ -1,14 +1,14 @@
 // 月末の残高合わせ（手順I11m）：実際の残高を入れると、差額の仕訳（種別：残高合わせ）を作る
-import { askPost } from "./confirm.js?v=0.2I71";
-import { closeMeta, closePartyId } from "./closemeta.js?v=0.2I71";
-import { loadDraft, saveDraft, clearDraft } from "./draft.js?v=0.2I71";
-import { allocOf } from "./subbal.js?v=0.2I71";
-import { prefillPoints } from "./subcore.js?v=0.2I71";
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I71";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I71";
+import { askPost, sameEntry } from "./confirm.js?v=0.2I72";
+import { closeMeta, closePartyId } from "./closemeta.js?v=0.2I72";
+import { loadDraft, saveDraft, clearDraft } from "./draft.js?v=0.2I72";
+import { allocOf } from "./subbal.js?v=0.2I72";
+import { prefillPoints } from "./subcore.js?v=0.2I72";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I72";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I72";
 import { doc, getDoc, setDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { prefillRows } from "./tickets.js?v=0.2I71";
-import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I71";
+import { prefillRows } from "./tickets.js?v=0.2I72";
+import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I72";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const DEFAULT_NOS = [1, 2, 21, 24];
@@ -105,7 +105,9 @@ export async function postAdjust(rows, month, date) {
   for (const r of rows) {
     const ref = doc(col("vouchers"), adjId(r.acc.id, month, date));
     const lines = r.lines;
-    if (lines) {
+    if (lines && sameEntry(r.existing, lines, date)) {
+      msgs.push(`${r.acc.no}${hk(r.acc.name)}：登録済みと同じ（そのまま）`);
+    } else if (lines) {
       const seq = r.existing ? r.existing.seq : ++seqBase;
       const meta = await closeMeta({ id: ref.id, kind: "adjust", accId: r.acc.id, lines }, r.existing);
       queue.push([ref, {
@@ -129,7 +131,7 @@ export async function postAdjust(rows, month, date) {
   }
   state.allVouchers = null;
   await loadVouchers();
-  return "登録しました。" + msgs.join("　");
+  return (queue.length || cancels.length ? "登録しました。" : "新しく登録するものはありません（同じ内容は、二重に登録しません）。") + msgs.join("　");
 }
 
 // 画面
@@ -219,7 +221,7 @@ export async function renderAdjust(view) {
     const d = view.querySelector(`[data-diff="${i}"]`), p = view.querySelector(`[data-plan="${i}"]`);
     if (r.actual === null) { d.textContent = ""; p.textContent = r.snap === "off" ? "" : r.snap === null ? "貸借内訳で月末の内訳を入れてください" : ""; return; }
     d.innerHTML = r.diff === 0 ? `<span class="ok">0 ✓</span>` : `<span class="ng">${r.diff > 0 ? "+" : "−"}${yen(Math.abs(r.diff))}</span>`;
-    p.textContent = r.lines ? r.lines.map((l) => `${l.side === "debit" ? "借方" : "貸方"} ${(state.accountsById[l.accId] || {}).no} ${hk((state.accountsById[l.accId] || {}).name || "")}`).join(" ／ ") + ` ¥${yen(Math.abs(r.diff))}` : (r.existing ? "差額なし（前回の残高合わせを取り消し）" : "仕訳なし");
+    p.textContent = r.lines && sameEntry(r.existing, r.lines, end) ? `登録済み（${r.existing.month}-${r.existing.seq}）。数字を変えたときだけ直します` : r.lines ? r.lines.map((l) => `${l.side === "debit" ? "借方" : "貸方"} ${(state.accountsById[l.accId] || {}).no} ${hk((state.accountsById[l.accId] || {}).name || "")}`).join(" ／ ") + ` ¥${yen(Math.abs(r.diff))}` : (r.existing ? "差額なし（前回の残高合わせを取り消し）" : "仕訳なし");
   });
   view.oninput = (e) => {
     const i = e.target.dataset && e.target.dataset.act;

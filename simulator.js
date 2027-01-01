@@ -1,19 +1,19 @@
 // 年間シミュレーター（手順J16）：実績（記帳済み）と予定（まだ記帳していないが分かっているもの）で、先の月の現預金を見通す
 // 仕訳は作らない。数字を出すだけ。
 // 前提：給与の手取りから「引く額（借入・住民税など）」を除いた残りは全額を家族に渡す（生活費）。生活費は、給与シミュレーションの数字そのまま。
-import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I71";
-import { payIn, loanSchedule } from "./loancore.js?v=0.2I71";
-import { isDue, dueDate, monthStatus } from "./recurring.js?v=0.2I71";
-import { cashBalance, isCash } from "./cashflow.js?v=0.2I71";
-import { defaultPayDate, loadCfg } from "./salary.js?v=0.2I71";
-import { loadSim } from "./salarysim.js?v=0.2I71";
-import { loadLoans } from "./payments.js?v=0.2I71";
-import { loadRecurring, state } from "./state.js?v=0.2I71";
-import { reloadBnpl, listBnpl, schedule } from "./bnpl.js?v=0.2I71";
-import { loadSalesSettings, dueList } from "./salesbook.js?v=0.2I71";
-import { accruedItems, loanPaidMap, loanDue, addDays } from "./paycore.js?v=0.2I71";
-import { accrualOpts, payeeName } from "./accrual.js?v=0.2I71";
-import { ymd } from "./util.js?v=0.2I71";
+import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I72";
+import { payIn, loanSchedule } from "./loancore.js?v=0.2I72";
+import { isDue, dueDate, monthStatus } from "./recurring.js?v=0.2I72";
+import { cashBalance, isCash } from "./cashflow.js?v=0.2I72";
+import { defaultPayDate, loadCfg } from "./salary.js?v=0.2I72";
+import { loadSim } from "./salarysim.js?v=0.2I72";
+import { loadLoans } from "./payments.js?v=0.2I72";
+import { loadRecurring, state } from "./state.js?v=0.2I72";
+import { reloadBnpl, listBnpl, schedule } from "./bnpl.js?v=0.2I72";
+import { loadSalesSettings, dueList } from "./salesbook.js?v=0.2I72";
+import { accruedItems, loanPaidMap, loanDue, addDays } from "./paycore.js?v=0.2I72";
+import { accrualOpts, payeeName } from "./accrual.js?v=0.2I72";
+import { ymd } from "./util.js?v=0.2I72";
 
 export const MODES = [["confirmed", "確定分のみ"], ["avgAll", "事業は過去の月平均"], ["avg3", "事業は直近3か月の平均"]];
 const pad = (n) => String(n).padStart(2, "0");
@@ -111,7 +111,7 @@ function forecastItems(ctx, idx, mode, avg) {
   (ctx.bnplRows || []).forEach((b) => { if (!b.paid && b.planned > 0 && Math.max(idxOfDate(b.due), todayIdx) === idx) push(clampDate(b.due), `${(b.B && b.B.name) || "後払い"}の引き落とし`, "後払い", "ex", b.planned, "後払いの引き落とし"); });
   if (mode === "confirmed") {
     // 定期支払い（事業のものだけ。生活のものは、家族へ渡す生活費でまかなう）
-    monthStatus((ctx.recs || []).filter((r) => r.biz === "biz"), key, list.filter((v) => v.month === key), "9999-12-31").filter((s) => !s.done && after(s.date)).forEach((s) => push(s.date, s.rec.name || "事業の定期支払い", "定期支払い", "ex", Number(s.rec.amount) || 0, "事業の定期支払い"));
+    monthStatus((ctx.recs || []).filter((r) => r.biz === "biz"), key, list, "9999-12-31").filter((s) => !s.done && after(s.date)).forEach((s) => push(s.date, s.rec.name || "事業の定期支払い", "定期支払い", "ex", Number(s.rec.amount) || 0, "事業の定期支払い"));
     // 売掛金の入金予定
     (ctx.salesDue || []).forEach((d) => { if (!d.done && !d.skipped && d.expected > 0 && Math.max(idxOfDate(d.pay), todayIdx) === idx) push(clampDate(d.pay), `${d.name || ""} 売掛金の入金`, "売掛金", "in", d.expected, "事業の入金予定（売掛金）"); });
   } else if (avg) {
