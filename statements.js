@@ -1,11 +1,11 @@
 // B/S（貸借対照表）と P/L（損益計算書）。月ごとに、前月・昨年の同じ月・好きな月と比べられる
-import { subName, listFor, FOOD_NOS } from "./subcore.js?v=0.2I69";
-import { computeBreakdown } from "./breakdown.js?v=0.2I69";
-import { loadLoans } from "./payments.js?v=0.2I69";
-import { state, loadAllVouchers } from "./state.js?v=0.2I69";
-import { $, esc, yen, accChip, shiftMonth, showError } from "./util.js?v=0.2I69";
-import { computeTrial, equityParts } from "./trial.js?v=0.2I69";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I69";
+import { subName, listFor, FOOD_NOS } from "./subcore.js?v=0.2I71";
+import { computeBreakdown } from "./breakdown.js?v=0.2I71";
+import { loadLoans } from "./payments.js?v=0.2I71";
+import { state, loadAllVouchers } from "./state.js?v=0.2I71";
+import { $, esc, yen, accChip, shiftMonth, showError } from "./util.js?v=0.2I71";
+import { computeTrial, equityParts } from "./trial.js?v=0.2I71";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I71";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 export const keyOf = (idx) => String(Math.floor(idx / 12)).padStart(2, "0") + "." + ((idx % 12) + 1);

@@ -1,10 +1,10 @@
 // 貸借の内訳を補助科目で管理する（手順J60）：残高の計算、過去の分の割り当て、金融資産・その他銀行の割り当てと月末の実際の残高
-import { state, col, db, isClosed, loadVouchers } from "./state.js?v=0.2I69";
-import { $, esc, yen, ymd, openModal, closeModal } from "./util.js?v=0.2I69";
+import { state, col, db, isClosed, loadVouchers } from "./state.js?v=0.2I71";
+import { $, esc, yen, ymd, openModal, closeModal } from "./util.js?v=0.2I71";
 import { doc, getDoc, setDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { listFor, activeFor, subName } from "./subcore.js?v=0.2I69";
-import { postAdjust, adjId } from "./balance.js?v=0.2I69";
-import { postEval, evalId } from "./monthend.js?v=0.2I69";
+import { listFor, activeFor, subName } from "./subcore.js?v=0.2I71";
+import { postAdjust, adjId } from "./balance.js?v=0.2I71";
+import { postEval, evalId } from "./monthend.js?v=0.2I71";
 
 export const ACT_NOS = [18, 26, 27, 28, 29, 30]; // 月末に実際の残高（評価額）を入れて合わせる科目
 export const ASK_NOS = [18, 22, 26, 27, 28, 29, 30]; // 記帳で補助科目がないときに確かめる科目
@@ -143,7 +143,7 @@ export function openActual(acc, list, X, redraw) {
     <table class="tbl mtbl"><thead><tr><th>補助科目</th><th class="r">帳簿の残高</th><th>実際の残高</th><th class="r">差額</th></tr></thead><tbody>
     ${names.map((n) => `<tr data-n="${esc(n)}"><td>${esc(n)}</td><td class="r num">${yen(book[n] || 0)}</td><td><input type="text" inputmode="numeric" class="ac-amt" value="${now[n] || 0}" style="width:130px;text-align:right"></td><td class="r num ac-diff"></td></tr>`).join("")}
     </tbody></table><p class="note" id="sb-msg"></p>
-    <div class="actions"><button type="button" class="sub" id="sb-cancel">やめる</button><button type="button" class="primary" id="sb-ok">差額を記帳</button></div></div>`);
+    <div class="actions"><button type="button" class="sub" id="sb-cancel">やめる</button><button type="button" class="primary" id="sb-ok">プレビュー</button></div></div>`);
   const read = () => [...document.querySelectorAll("#modal tr[data-n]")].map((tr) => { const n = tr.dataset.n, actual = num(tr.querySelector(".ac-amt").value), s = listFor(acc.no).find((x) => x.name === n); return { tr, n, actual, diff: actual - (book[n] || 0), sub: s ? { id: s.id, name: s.name } : { id: "n_" + n, name: n } }; });
   const show = () => { const r = read(); r.forEach((x) => { x.tr.querySelector(".ac-diff").textContent = Number.isFinite(x.diff) ? (x.diff > 0 ? "+" : x.diff < 0 ? "−" : "") + yen(Math.abs(x.diff)) : "?"; }); const a = r.reduce((s, x) => s + x.actual, 0), d = r.reduce((s, x) => s + x.diff, 0); $("sb-msg").textContent = `実際の合計 ¥${yen(a)}　科目全体の差額 ${d > 0 ? "+" : d < 0 ? "−" : ""}¥${yen(Math.abs(d))}（この分が${acc.no === 18 ? "雑収入・雑費" : "評価益・評価損"}になります）`; };
   $("modal").oninput = show; show();
@@ -155,8 +155,10 @@ export function openActual(acc, list, X, redraw) {
     const lines = actualLines(acc, r), value = r.reduce((s, x) => s + x.actual, 0), bookTotal = total(book);
     $("sb-ok").disabled = true; $("sb-msg").textContent = "記帳しています…";
     try {
-      if (acc.no === 18) await postAdjust([{ acc, existing, lines, diff: value - bookTotal, actual: value }], month, date);
-      else await postEval([{ acc, value, book: bookTotal, exId: id, existing, lines }], month, date, true);
+      let made;
+      if (acc.no === 18) made = await postAdjust([{ acc, existing, lines, diff: value - bookTotal, actual: value }], month, date);
+      else made = await postEval([{ acc, value, book: bookTotal, exId: id, existing, lines }], month, date, true);
+      if (made === null) { $("sb-ok").disabled = false; $("sb-msg").textContent = ""; return; }
       close(); redraw(true);
     } catch (err) { console.error("[月末の実際の残高]", err); $("sb-ok").disabled = false; $("sb-msg").textContent = "失敗しました：" + (err.code || err.message); }
   };

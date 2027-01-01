@@ -1,16 +1,17 @@
 // 給与シミュレーション（給与タブの中）：給与 → 通勤手当を除く → 渡す元の額 → 払うもの → 生活費支給 → 残り（ゼロが正解）
 // 保存先 meta/salarySim = { months:{ "2026-12":{vals,recover,exVals,irr:[{id,name,amount,date,mode,debitAccId,bankId,voucherId}]} }, extras:[{id,name,amount}], useLoans }
-import { salarySheetHtml, simSheetHtml, printPages } from "./salprint.js?v=0.2I69";
-import { state, col, loadAllVouchers, fetchMonthVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I69";
-import { $, esc, yen, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I69";
+import { askPost } from "./confirm.js?v=0.2I71";
+import { salarySheetHtml, simSheetHtml, printPages } from "./salprint.js?v=0.2I71";
+import { state, col, loadAllVouchers, fetchMonthVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I71";
+import { $, esc, yen, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I71";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I69";
-import { loadLoans } from "./payments.js?v=0.2I69";
-import { payIn } from "./loancore.js?v=0.2I69";
-import { loanPaidMap } from "./paycore.js?v=0.2I69";
-import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I69";
-import { loadTaxPlan } from "./residenttax.js?v=0.2I69";
-import { isCash } from "./cashflow.js?v=0.2I69";
+import { loadCfg, balance25, lastDayOfPrevMonth, defaultPayDate, applySalarySim } from "./salary.js?v=0.2I71";
+import { loadLoans } from "./payments.js?v=0.2I71";
+import { payIn } from "./loancore.js?v=0.2I71";
+import { loanPaidMap } from "./paycore.js?v=0.2I71";
+import { simulateSalary, lastSaved } from "./salarysimcore.js?v=0.2I71";
+import { loadTaxPlan } from "./residenttax.js?v=0.2I71";
+import { isCash } from "./cashflow.js?v=0.2I71";
 
 let YM = "";
 const rid = () => "ex_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 4);
@@ -156,7 +157,7 @@ export async function renderSalarySim(host) {
     $("sm-flowb").innerHTML = h;
     $("sm-flowb").querySelectorAll("input[data-x]").forEach((i) => i.addEventListener("input", () => { W.exVals[i.dataset.x] = i.value; auto(); }));
     $("sm-flowb").querySelectorAll("input[data-x]").forEach((i) => i.addEventListener("change", () => upd()));
-    $("sm-flowb").querySelectorAll("[data-gotax]").forEach((b) => b.addEventListener("click", () => import("./salary.js?v=0.2I69").then((m) => m.openTaxTab())));
+    $("sm-flowb").querySelectorAll("[data-gotax]").forEach((b) => b.addEventListener("click", () => import("./salary.js?v=0.2I71").then((m) => m.openTaxTab())));
     $("sm-flowb").querySelectorAll("[data-irrdel]").forEach((b) => b.addEventListener("click", () => irrDelete(b.dataset.irrdel)));
     const ia = $("sm-irradd"); if (ia) ia.addEventListener("click", irrForm);
     const lb = $("sm-life"); if (lb) lb.addEventListener("click", () => lifeForm(remAct === null ? r.family : Math.max(remAct, 0)));
@@ -199,8 +200,10 @@ export async function renderSalarySim(host) {
           if (isClosed(monthOf(date))) { msg.textContent = `${monthOf(date)}は締めてあります。月末の画面で締めを外してから記帳してください。`; return; }
           const month = monthOf(date), lst = await fetchMonthVouchers(month), today = ymd(new Date());
           const id = `irr_${YM}_${x.id}`;
-          await setDoc(doc(col("vouchers"), id), { month, date, seq: Math.max(lst.maxSeqAll || 0, ...lst.map((v) => v.seq || 0)) + 1, entryDate: today, late: today > date, fieldId: cfg.fieldId || "", partyId: "", mark: "", batchId: `irr-${YM}`,
-            lines: [{ side: "debit", accId: dr, amount, tax: 0, memo: name, tags: [], biz: "life" }, { side: "credit", accId: bk, amount, tax: 0, memo: name, tags: [], biz: "life" }], createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+          const data = { month, date, seq: Math.max(lst.maxSeqAll || 0, ...lst.map((v) => v.seq || 0)) + 1, entryDate: today, late: today > date, fieldId: cfg.fieldId || "", partyId: "", mark: "", batchId: `irr-${YM}`,
+            lines: [{ side: "debit", accId: dr, amount, tax: 0, memo: name, tags: [], biz: "life" }, { side: "credit", accId: bk, amount, tax: 0, memo: name, tags: [], biz: "life" }], createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+          if (!(await askPost([data]))) return;
+          await setDoc(doc(col("vouchers"), id), data);
           x.debitAccId = dr; x.bankId = bk; x.voucherId = id;
           state.allVouchers = null; await loadVouchers();
         }
@@ -227,7 +230,7 @@ export async function renderSalarySim(host) {
         <span>払った口座</span><select id="lf-bk">${bankOpts}</select></div>
       <table class="tbl" style="min-width:0;margin-top:8px"><thead><tr><th>借方</th><th class="amt">金額</th><th>貸方</th><th class="amt">金額</th></tr></thead><tbody><tr><td>76 家計費（生活費支給）</td><td class="amt" id="lf-a1"></td><td id="lf-b"></td><td class="amt" id="lf-a2"></td></tr></tbody></table>
       <p id="lf-msg" class="note"></p>
-      <div class="actions"><button type="button" class="sub" id="lf-x">閉じる</button><button type="button" class="primary" id="lf-ok">この内容で記帳する</button></div></div>`);
+      <div class="actions"><button type="button" class="sub" id="lf-x">閉じる</button><button type="button" class="primary" id="lf-ok">プレビュー</button></div></div>`);
     const refresh = () => { const a = N($("lf-amt").value); $("lf-a1").textContent = yen(a); $("lf-a2").textContent = yen(a); const b = state.accountsById[$("lf-bk").value]; $("lf-b").textContent = b ? b.no + " " + b.name : ""; };
     $("lf-amt").addEventListener("input", refresh); $("lf-bk").addEventListener("change", refresh); refresh();
     $("lf-x").addEventListener("click", closeModal);
@@ -240,8 +243,10 @@ export async function renderSalarySim(host) {
       try {
         const month = monthOf(date), lst = await fetchMonthVouchers(month), today = ymd(new Date());
         const id = `lifesup_${date}_${Date.now().toString(36)}`;
-        await setDoc(doc(col("vouchers"), id), { month, date, seq: Math.max(lst.maxSeqAll || 0, ...lst.map((v) => v.seq || 0)) + 1, entryDate: today, late: today > date, fieldId: cfg.fieldId || "", partyId: "", mark: "", batchId: `lifesup-${YM}`,
-          lines: [{ side: "debit", accId: a76.id, amount, tax: 0, memo: `生活費支給（${pm}月分）`, tags: [], biz: "life" }, { side: "credit", accId: bk, amount, tax: 0, memo: `生活費支給（${pm}月分）`, tags: [], biz: "life" }], createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+        const data = { month, date, seq: Math.max(lst.maxSeqAll || 0, ...lst.map((v) => v.seq || 0)) + 1, entryDate: today, late: today > date, fieldId: cfg.fieldId || "", partyId: "", mark: "", batchId: `lifesup-${YM}`,
+          lines: [{ side: "debit", accId: a76.id, amount, tax: 0, memo: `生活費支給（${pm}月分）`, tags: [], biz: "life" }, { side: "credit", accId: bk, amount, tax: 0, memo: `生活費支給（${pm}月分）`, tags: [], biz: "life" }], createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+        if (!(await askPost([data]))) return;
+        await setDoc(doc(col("vouchers"), id), data);
         state.allVouchers = null; await loadVouchers();
         closeModal(); renderSalarySim(host);
       } catch (err) { console.error(err); msg.textContent = "記帳できませんでした：" + (err.code || err.message); }

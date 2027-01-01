@@ -1,24 +1,24 @@
 // 設定画面（科目・分野の台帳）
-import { state, col, loadAll, loadParties } from "./state.js?v=0.2I69";
-import { $, esc, norm, hk, showError } from "./util.js?v=0.2I69";
+import { state, col, loadAll, loadParties } from "./state.js?v=0.2I71";
+import { $, esc, norm, hk, showError } from "./util.js?v=0.2I71";
 import { doc, setDoc, writeBatch, serverTimestamp, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { SEED_ACCOUNTS, SEED_FIELDS, CATEGORIES, CATEGORY_COLORS, KIND_LABELS, sideOf }
-  from "./seed.js?v=0.2I69";
-import { db } from "./state.js?v=0.2I69";
-import { renderImport } from "./importer.js?v=0.2I69";
-import { renderDeleted } from "./deleted.js?v=0.2I69";
-import { renderAssets } from "./assets.js?v=0.2I69";
-import { renderBackup } from "./backup.js?v=0.2I69";
-import { renderBizMove } from "./bizmove.js?v=0.2I69";
-import { renderBnpl } from "./bnpl.js?v=0.2I69";
-import { renderSubSettings } from "./subaccounts.js?v=0.2I69";
-import { renderTickets } from "./tickets.js?v=0.2I69";
-import { renderInputHistSettings } from "./histui.js?v=0.2I69";
-import { renderPatSettings } from "./patsettings.js?v=0.2I69";
-import { renderKinds } from "./kinds.js?v=0.2I69";
-import { renderRecurring } from "./recurring.js?v=0.2I69";
-import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I69";
+  from "./seed.js?v=0.2I71";
+import { db } from "./state.js?v=0.2I71";
+import { renderImport } from "./importer.js?v=0.2I71";
+import { renderDeleted } from "./deleted.js?v=0.2I71";
+import { renderAssets } from "./assets.js?v=0.2I71";
+import { renderBackup } from "./backup.js?v=0.2I71";
+import { renderBizMove } from "./bizmove.js?v=0.2I71";
+import { renderBnpl } from "./bnpl.js?v=0.2I71";
+import { renderSubSettings } from "./subaccounts.js?v=0.2I71";
+import { renderTickets } from "./tickets.js?v=0.2I71";
+import { renderInputHistSettings } from "./histui.js?v=0.2I71";
+import { renderPatSettings } from "./patsettings.js?v=0.2I71";
+import { renderKinds } from "./kinds.js?v=0.2I71";
+import { renderRecurring } from "./recurring.js?v=0.2I71";
+import { patternsOf, sortPatterns, describePattern } from "./patterns.js?v=0.2I71";
 
 // ---------- 設定画面 ----------
 export function renderSettings() {

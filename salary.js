@@ -1,12 +1,13 @@
 // 給与入力（手順I11b）：給与明細と同じ並びで入力し、複合仕訳を1枚作る（kind="salary"）
-import { renderGensen } from "./gensen.js?v=0.2I69";
-import { salarySheetHtml, printPages } from "./salprint.js?v=0.2I69";
-import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I69";
-import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I69";
-import { renderTax } from "./residenttax.js?v=0.2I69";
-import { renderClean } from "./salaryclean.js?v=0.2I69";
-import { renderSalarySim } from "./salarysim.js?v=0.2I69";
-import { shiftBusiness } from "./holidays.js?v=0.2I69";
+import { askPost } from "./confirm.js?v=0.2I71";
+import { renderGensen } from "./gensen.js?v=0.2I71";
+import { salarySheetHtml, printPages } from "./salprint.js?v=0.2I71";
+import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I71";
+import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I71";
+import { renderTax } from "./residenttax.js?v=0.2I71";
+import { renderClean } from "./salaryclean.js?v=0.2I71";
+import { renderSalarySim } from "./salarysim.js?v=0.2I71";
+import { shiftBusiness } from "./holidays.js?v=0.2I71";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
@@ -242,7 +243,7 @@ function draw(host) {
     <p class="note" id="sal-bal"></p>
     <h4 style="margin:14px 0 6px">この月だけ行を追加（イレギュラーな収入・費用など）</h4>
     <div id="sal-extra"></div>
-    <div class="actions" style="justify-content:flex-start"><button type="button" id="sal-addx">行を追加</button><button type="button" class="primary" id="sal-save">記帳する</button><span id="sal-saved" class="note" style="align-self:center;margin-left:8px"></span></div>
+    <div class="actions" style="justify-content:flex-start"><button type="button" id="sal-addx">行を追加</button><button type="button" class="primary" id="sal-save">プレビュー</button><span id="sal-saved" class="note" style="align-self:center;margin-left:8px"></span></div>
     <p class="note" id="sal-msg"></p>
     <details style="margin-top:16px"><summary>入力欄の設定（項目の追加・削除、勤務先、振込先）</summary><div id="sal-cfg"></div></details>
   </section><div id="sal-gensen"></div>`;
@@ -362,11 +363,12 @@ async function save() {
     const today = ymd(new Date());
     const v = {
       month, seq, date: S.date, entryDate: EXIST ? EXIST.entryDate || today : today, late: today > S.date,
-      fieldId: CFG.fieldId || "", partyId: CFG.partyId || "", mark: "", kind: "salary", batchId: `salary-${month}`,
+      fieldId: CFG.fieldId || (EXIST && EXIST.fieldId) || "", partyId: (EXIST && EXIST.partyId) || CFG.partyId || "", mark: "", kind: "salary", batchId: `salary-${month}`,
       lines: r.lines,
       form: { vals: { ...S.vals }, banks: S.banks.map((b) => ({ accId: b.accId, amount: b.amount === "" ? "" : Number(b.amount) || 0 })), extra: S.extra.map((e) => ({ side: e.side, accId: e.accId, amount: e.amount, memo: e.memo || "" })), recover: S.recover === undefined ? "" : S.recover, slip: S.slip === undefined ? "" : S.slip },
       createdAt: EXIST ? EXIST.createdAt || serverTimestamp() : serverTimestamp(), updatedAt: serverTimestamp()
     };
+    if (!(await askPost([v]))) return;
     await setDoc(doc(col("vouchers"), id), v);
     CFG.last = { vals: { ...S.vals }, banks: S.banks.map((b) => ({ accId: b.accId, amount: b.amount })) };
     await setDoc(doc(col("meta"), "salaryForm"), CFG);

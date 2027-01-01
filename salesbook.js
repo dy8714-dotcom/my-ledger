@@ -1,12 +1,12 @@
 // 売上帳簿（手順I11j）：売上の記帳（売掛金・前受金・小口現金の自動振り分け）／売掛金の入金／前受金の精算／取引先ごとの設定
-import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I69";
-import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I69";
-import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I69";
+import { askPost } from "./confirm.js?v=0.2I71";
+import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I71";
+import { state, col, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I71";
+import { $, esc, yen, hk, parseAmount, ymd, monthOf, WD, accChip, openModal, closeModal } from "./util.js?v=0.2I71";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { partyBalancesAuto, partyBalances } from "./settle.js?v=0.2I69";
-import { shiftBusiness, holidayName, isYearEnd } from "./holidays.js?v=0.2I69";
-import { askClosedConfirm } from "./monthend.js?v=0.2I69";
-import { previewTableHtml } from "./entry.js?v=0.2I69";
+import { partyBalancesAuto, partyBalances } from "./settle.js?v=0.2I71";
+import { shiftBusiness, holidayName, isYearEnd } from "./holidays.js?v=0.2I71";
+import { askClosedConfirm } from "./monthend.js?v=0.2I71";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 const fmtMD = (d) => `${parseInt(d.slice(5, 7), 10)}/${parseInt(d.slice(8, 10), 10)}`;
@@ -184,6 +184,7 @@ async function writeVoucher({ date, partyId, lines, extra = {} }) {
     lines: lines.map((l) => ({ side: l.side, accId: accByNo(l.no).id, amount: l.amount, tax: l.tax || 0, memo: l.memo || "", tags: [], biz: l.biz || "biz" })),
     src: "sales", ...extra, createdAt: serverTimestamp(), updatedAt: serverTimestamp()
   };
+  if (!(await askPost([data]))) return null;
   if (isBizExpense(data) && !extra.shoNo) data.shoNo = await newShoNo(month);
   await setDoc(doc(col("vouchers"), id), data, { merge: true });
   state.allVouchers = null;
@@ -192,30 +193,6 @@ async function writeVoucher({ date, partyId, lines, extra = {} }) {
 }
 const sumSide = (L, side) => L.filter((l) => l.side === side).reduce((s, l) => s + (l.amount || 0), 0);
 const accLabelNo = (no) => { const a = accByNo(no); return a ? `${a.no} ${hk(a.name)}` : String(no); };
-function previewOn() { try { return localStorage.getItem("ledger.previewFirst") === "1"; } catch (e) { return false; } }
-function setPreviewOn(on) { try { localStorage.setItem("ledger.previewFirst", on ? "1" : "0"); } catch (e) { /* 保存できなくても動く */ } }
-
-// 登録前のプレビュー（modal）：記帳画面と同じ表（伝番・借方・貸方・分野・取引先・摘要・金額）。ok のとき true を返す
-function showPreview({ date, partyId, lines }) {
-  return new Promise((resolve) => {
-    const fd = state.fields.find((f) => f.no === 61);
-    const month = monthOf(date);
-    const today = ymd(new Date());
-    const vo = {
-      id: "preview", month, seq: month === state.month ? maxSeq(state.vouchers) + 1 : "自動", date, entryDate: today, late: today > date,
-      fieldId: fd ? fd.id : "", partyId: partyId || "", mark: "",
-      lines: lines.map((l) => ({ side: l.side, accId: accByNo(l.no).id, amount: l.amount, tax: l.tax || 0, memo: l.memo || "", biz: l.biz || "biz" }))
-    };
-    const d = sumSide(lines, "debit");
-    openModal(`<div class="dialog wide" role="dialog" aria-modal="true"><h2>プレビュー（この内容で登録します）</h2>
-      <p class="note">${esc(fmtMD(date))}（${WD[dowOf(date)]}）　借方計 ¥${yen(d)} ／ 貸方計 ¥${yen(d)} ✓</p>
-      ${previewTableHtml(vo)}
-      <div class="actions"><button type="button" class="sub" id="spv-back">戻って直す</button><button type="button" class="primary" id="spv-ok">この内容で登録</button></div></div>`);
-    $("spv-back").addEventListener("click", () => { closeModal(); resolve(false); });
-    $("spv-ok").addEventListener("click", () => { closeModal(); resolve(true); });
-    $("spv-ok").focus();
-  });
-}
 
 // ---------- 取引先ごとの残高をそろえる（基準月末の内訳を、売掛金と前受金について登録する） ----------
 const monthIdx = (m) => { const [y, mm] = String(m).split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
@@ -317,11 +294,9 @@ async function renderSale(body) {
       <div class="lcols"><div class="lcol"><h4>借方</h4><div id="sb-d"></div><div class="ltot"><span>借方計</span><b class="num" id="sb-dt">¥0</b></div></div>
       <div class="lcol"><h4>貸方</h4><div id="sb-c"></div><div class="ltot"><span>貸方計</span><b class="num" id="sb-ct">¥0</b></div></div></div>
       <p class="note">金額は、直接直せます（売上額や現金を変えると、振り分けをやり直します）。分野は「61 収入」が入ります。</p></div>
-    <div class="vactions"><button type="button" class="primary" id="sb-save">登録</button><button type="button" class="sub" id="sb-preview">プレビュー</button><button type="button" class="sub" id="sb-park" title="入力途中の内容を、あとで続きから入力できるように保存します">一時保存</button>
-      <label class="remember"><input type="checkbox" id="sb-pvreq"> 登録の前に、必ずプレビューを見る</label><span class="vmsg" id="sb-msg"></span></div></section>`;
+    <div class="vactions"><button type="button" class="primary" id="sb-save">プレビュー</button><button type="button" class="sub" id="sb-park" title="入力途中の内容を、あとで続きから入力できるように保存します">一時保存</button>
+      <span class="vmsg" id="sb-msg"></span></div></section>`;
   const q = (id) => $(id);
-  q("sb-pvreq").checked = previewOn();
-  q("sb-pvreq").addEventListener("change", () => setPreviewOn(q("sb-pvreq").checked));
   let plan = [], bal = { ar: 0, prepaid: 0 }, seqNo = 0, edited = false, allList = [];
   const itemOf = () => SET.items.find((i) => i.partyId === q("sb-party").value) || SET.items[0];
   const msg = (m) => { q("sb-msg").textContent = m || ""; };
@@ -397,15 +372,15 @@ async function renderSale(body) {
     const tax = (accByNo(48) || {}).tax || 10; // 売上は消費税10%（科目に税率の設定がなくても10%）。小口現金・売掛金などは0（表示は「ー」）
     return { date, lines: lines.map((l) => (l.no === 48 ? { ...l, tax } : l)) };
   }
-  async function register(skipPreview) {
+  async function register() {
     msg("");
     const ck = check(); if (!ck) return;
     const pid = q("sb-party").value;
-    if (!skipPreview && q("sb-pvreq").checked) { if (!(await showPreview({ date: ck.date, partyId: pid, lines: ck.lines }))) return; }
     q("sb-save").disabled = true;
     try {
       if (!(await askClosedConfirm([monthOf(ck.date)], q("sb-save").parentElement))) return;
       const label = await writeVoucher({ date: ck.date, partyId: pid, lines: ck.lines });
+      if (label === null) return;
       q("sb-sales").value = ""; q("sb-cash").value = "";
       await refreshBal();
       msg(`登録しました（${label}）`);
@@ -452,12 +427,8 @@ async function renderSale(body) {
       msg(parked ? "入力中だった内容は、一時保存に回しました。" : "一時保存した売上を開きました。");
     } catch (err) { msg("失敗しました：" + (err.code || err.message)); }
   });
-  q("sb-save").addEventListener("click", () => register(false));
-  q("sb-preview").addEventListener("click", async () => {
-    msg(""); const ck = check(); if (!ck) return;
-    if (await showPreview({ date: ck.date, partyId: q("sb-party").value, lines: ck.lines })) register(true);
-  });
-  [q("sb-sales"), q("sb-cash")].forEach((el) => el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); register(false); } }));
+  q("sb-save").addEventListener("click", () => register());
+  [q("sb-sales"), q("sb-cash")].forEach((el) => el.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); register(); } }));
   await refreshBal();
   q("sb-sales").focus();
 }
@@ -492,7 +463,7 @@ function payCard(d, i) {
       <div class="in" data-f="diffwrap" hidden><label>差額の扱い</label><select data-f="mode"><option value="acc">科目に入れる（手数料など）</option><option value="keep">売掛金に残す（まだ入金されていない分）</option></select><select data-f="diffacc" style="margin-top:4px"></select></div>
     </div>
     <p class="note" data-f="diffnote"></p>
-    <div class="vactions"><button type="button" class="primary" data-f="ok">記帳する</button><button type="button" class="sub" data-f="skip">今回は記帳しない</button><span class="vmsg" data-f="msg"></span></div></div>`;
+    <div class="vactions"><button type="button" class="primary" data-f="ok">プレビュー</button><button type="button" class="sub" data-f="skip">今回は記帳しない</button><span class="vmsg" data-f="msg"></span></div></div>`;
 }
 function payLines(expected, actual, bankNo, diffNo, date, keep) {
   // keep：実際の入金が予定より少ないとき、差額は売掛金に残す（まだ入金されていない分）
@@ -531,11 +502,10 @@ function wirePay(d, i, list) {
     if (!(actual > 0)) { f("msg").textContent = "入金額を入れてください。"; return; }
     const diffNo = Number(f("diffacc").value) || 75;
     const lines = payLines(d.expected, actual, Number(f("bank").value), diffNo, date, f("mode").value === "keep");
-    if (previewOn() && !(await showPreview({ date, partyId: d.partyId, lines }))) return;
     f("ok").disabled = true;
     try {
       if (!(await askClosedConfirm([monthOf(date)], f("ok").parentElement))) { f("ok").disabled = false; return; }
-      await writeVoucher({ date, partyId: d.partyId, lines, extra: { payKey: d.key } });
+      if ((await writeVoucher({ date, partyId: d.partyId, lines, extra: { payKey: d.key } })) === null) { f("ok").disabled = false; return; }
       renderSales();
     } catch (err) { f("msg").textContent = "登録に失敗しました：" + (err.code || err.message); f("ok").disabled = false; }
   });
@@ -554,7 +524,7 @@ async function renderPre(body) {
       <div class="sgrid" style="margin-top:8px"><div class="in"><label>精算日</label><input type="date" data-f="date" value="${esc(today)}"></div>
       <div class="in"><label>精算する金額</label><input type="text" inputmode="numeric" data-f="amt" class="amt" value="${r.amt}"></div>
       <div class="in"><label>預金の口座</label><select data-f="bank">${bankOptions(10)}</select></div></div>
-      <div class="vactions"><button type="button" class="primary" data-f="ok">精算する</button><span class="vmsg" data-f="msg"></span></div></div>`).join("") : `<p>前受金が残っている取引先はありません ✓</p>`}</section>`;
+      <div class="vactions"><button type="button" class="primary" data-f="ok">プレビュー</button><span class="vmsg" data-f="msg"></span></div></div>`).join("") : `<p>前受金が残っている取引先はありません ✓</p>`}</section>`;
   rows.forEach((r, i) => {
     const card = body.querySelector(`.pcard[data-i="${i}"]`);
     const f = (k) => card.querySelector(`[data-f="${k}"]`);
@@ -564,11 +534,10 @@ async function renderPre(body) {
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { f("msg").textContent = "精算日を入れてください。"; return; }
       if (!(amt > 0 && amt <= r.amt)) { f("msg").textContent = `金額は、1円以上、前受金の残高（¥${yen(r.amt)}）以下で入れてください。`; return; }
       const lines = [{ side: "debit", no: 39, amount: amt, biz: "biz", memo: "現金受取過剰分精算" }, { side: "credit", no: Number(f("bank").value), amount: amt, biz: "biz", memo: "現金受取過剰分精算" }];
-      if (previewOn() && !(await showPreview({ date, partyId: r.partyId, lines }))) return;
       f("ok").disabled = true;
       try {
         if (!(await askClosedConfirm([monthOf(date)], f("ok").parentElement))) { f("ok").disabled = false; return; }
-        await writeVoucher({ date, partyId: r.partyId, lines });
+        if ((await writeVoucher({ date, partyId: r.partyId, lines })) === null) { f("ok").disabled = false; return; }
         renderSales();
       } catch (err) { f("msg").textContent = "登録に失敗しました：" + (err.code || err.message); f("ok").disabled = false; }
     });

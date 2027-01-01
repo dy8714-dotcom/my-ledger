@@ -1,34 +1,35 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { subBalances, ASK_NOS } from "./subbal.js?v=0.2I69";
-import { listFor, activeFor, subName, taxFor } from "./subcore.js?v=0.2I69";
-import { addSub } from "./subaccounts.js?v=0.2I69";
-import { loadAssets, state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I69";
-import { downloadFullBackup } from "./backup.js?v=0.2I69";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I69";
-import { printSelectedOnly } from "./print.js?v=0.2I69";
-import { openBulkEdit } from "./bulkedit.js?v=0.2I69";
-import { renderSideBal } from "./sidebal.js?v=0.2I69";
-import { renderSideBud } from "./sidebud.js?v=0.2I69";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I69";
-import { savePatterns } from "./patsettings.js?v=0.2I69";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I69";
-import { sameAsLast } from "./inputhist.js?v=0.2I69";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I69";
+import { askPost } from "./confirm.js?v=0.2I71";
+import { subBalances, ASK_NOS } from "./subbal.js?v=0.2I71";
+import { listFor, activeFor, subName, taxFor } from "./subcore.js?v=0.2I71";
+import { addSub } from "./subaccounts.js?v=0.2I71";
+import { loadAssets, state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I71";
+import { downloadFullBackup } from "./backup.js?v=0.2I71";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I71";
+import { printSelectedOnly } from "./print.js?v=0.2I71";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I71";
+import { renderSideBal } from "./sidebal.js?v=0.2I71";
+import { renderSideBud } from "./sidebud.js?v=0.2I71";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I71";
+import { savePatterns } from "./patsettings.js?v=0.2I71";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I71";
+import { sameAsLast } from "./inputhist.js?v=0.2I71";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth, MONTHEND_KINDS } from "./kinds.js?v=0.2I71";
 export const SAME_REASONS = [["alloc", "家事按分（生活で払った費用の事業分を、経費にする）"], ["allocback", "按分のやり直し・戻し"], ["bizlife", "事業と生活の付け替え"], ["asset", "固定資産の事業への用途変更"], ["taxoff", "税の充当（還付金・過誤納金を納付に充てる）"], ["taxrate", "税率の付け替え（8%・10%の訂正）"], ["cancel", "返品・値引き・取消"], ["party", "分野・取引先の付け替え"], ["yearend", "期末の調整（事業割合の改定など）"], ["other", "その他（自分で理由を書く。書かなくても登録できます）"]];
-import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I69";
-import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I69";
-import { renderRecBanner } from "./recurring.js?v=0.2I69";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I69";
-import { askClosedConfirm } from "./monthend.js?v=0.2I69";
-import { isClosed } from "./state.js?v=0.2I69";
+import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I71";
+import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I71";
+import { renderRecBanner } from "./recurring.js?v=0.2I71";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I71";
+import { askClosedConfirm } from "./monthend.js?v=0.2I71";
+import { isClosed } from "./state.js?v=0.2I71";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I69";
-import { candidates, relevantNos } from "./settle.js?v=0.2I69";
-import { createCombo } from "./combo.js?v=0.2I69";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I69";
+  from "./util.js?v=0.2I71";
+import { candidates, relevantNos } from "./settle.js?v=0.2I71";
+import { createCombo } from "./combo.js?v=0.2I71";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I71";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I69";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I71";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
@@ -178,15 +179,13 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
       <div class="lfoot" data-k="balance"></div>
     </div>
     <div class="vactions">
-      <button type="button" class="primary" data-k="save">${isEdit ? "保存" : "登録"}</button>
+      <button type="button" class="primary" data-k="save">${isEdit ? "プレビュー（保存）" : "プレビュー"}</button>
       <label class="remember" data-k="mewrap" title="月末の日付の仕訳に、チェックを入れると、一覧の「月次決算」の帯の下に並びます"><input type="checkbox" data-k="me"> 月次決算の仕訳</label>
       <label class="remember" data-k="rememberwrap" hidden><input type="checkbox" data-k="remember"> <span data-k="rememberlabel"></span></label>
       ${isEdit ? "" : '<button type="button" class="sub" data-k="same" title="直前に登録した仕訳と同じ内容を入力欄に入れます（登録はまだしません）">前回と同じ仕訳</button>'}
       <button type="button" class="sub" data-k="addline">＋ 行を追加</button>
-      ${isEdit ? "" : '<button type="button" class="sub" data-k="preview">プレビュー</button>'}
       ${isEdit ? "" : '<button type="button" class="sub" data-k="park" title="入力途中の内容を、あとで続きから入力できるように保存します">一時保存</button>'}
       ${isEdit ? "" : '<button type="button" class="sub" data-k="clear" title="入力した内容を全部消して、最初の状態に戻します">入力を全部消す</button>'}
-      ${isEdit ? "" : '<label class="remember" title="チェックすると、Enterや「登録」を押しても、先にプレビューが開きます"><input type="checkbox" data-k="pvreq"> 登録の前に、必ずプレビューを見る</label>'}
       ${isEdit ? '<button type="button" class="sub" data-k="copy" title="この内容を、新しい仕訳の入力欄に写します（登録はまだしません）">複写</button>' : ""}
       ${isEdit ? '<button type="button" class="sub" data-k="cancel">キャンセル</button>' : ""}
       ${isEdit ? '<button type="button" class="danger" data-k="delete">削除</button>' : ""}
@@ -199,8 +198,10 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
   const pickInto = (el) => (x) => { el.value = String(x); el.dispatchEvent(new Event("input", { bubbles: true })); el.focus(); };
   attachHist(memoEl.closest(".in"), "memo", { fid: () => (typeof field !== "undefined" && field.getValue().id) || "", pick: pickInto(memoEl) });
   attachHist(q("amount").closest(".in"), "amt", { pick: pickInto(q("amount")) });
-  if (voucher && voucher.kind && voucher.kind !== "monthend") meWrap.hidden = true; // 自動で作った仕訳は、種別で決まる
-  else if (voucher && voucher.kind === "monthend") meEl.checked = true;
+  const autoME = !!voucher && voucher.kind !== "monthend" && MONTHEND_KINDS.includes(voucher.kind); // 月末タブや償却で作った仕訳
+  if (voucher && voucher.kind && voucher.kind !== "monthend" && !(autoME && isLastDayOfMonth(voucher.date))) meWrap.hidden = true;
+  else if (voucher && (voucher.kind === "monthend" || autoME)) meEl.checked = !voucher.notME;
+  if (voucher && !meWrap.hidden && meEl.checked) meWrap.insertAdjacentHTML("beforebegin", `<div class="askbox mebadge"><p><strong>この仕訳は「月次決算」です。</strong>外すときは「月次決算の仕訳」のチェックを外して、保存してください。</p></div>`);
   const amountEl = q("amount"), markEl = q("mark"), msgEl = q("msg"), saveBtn = q("save");
   const bizEl = q("biz"), bizAmtEl = q("bizamt"), bizAmtWrap = q("bizamtwrap");
   const bizMemoEl = q("bizmemo"), bizMemoWrap = q("bizmemowrap");
@@ -751,7 +752,6 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     const r = addRow({ side, amount: other > mine ? String(other - mine) : "" });
     lineFocus(r, "acc");
   }));
-  if (!isEdit) q("preview").addEventListener("click", preview);
   if (!isEdit) q("same").addEventListener("click", async () => {
     const h = await loadInputHist();
     if (!h.last) return msg("前回登録した仕訳が、まだありません。");
@@ -917,26 +917,14 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     applyBiz(lines);
     const pv = party.getValue();
     const month = monthOf(date);
-    const seq = month === state.month ? maxSeq(state.vouchers) + 1 : "自動";
+    const seq = isEdit && voucher.month === month ? voucher.seq : month === state.month ? maxSeq(state.vouchers) + 1 : "自動";
     const vo = {
       id: "preview", month, seq, date, entryDate: ymd(new Date()), late: ymd(new Date()) > date,
       fieldId: field.getValue().id || "", partyId: pv.id || "", _partyName: pv.newName || "", mark: markEl.value, lines
     };
     const d = lines.filter((l) => l.side === "debit").reduce((x, l) => x + l.amount, 0);
-    const wd = new Date(date + "T00:00:00").getDay();
-    openModal(`<div class="dialog wide" role="dialog" aria-modal="true">
-      <h2>プレビュー（この内容で登録します）</h2>
-      <p class="note">${esc(fmtMD(date))}（${WD[wd]}）　借方計 ¥${yen(d)} ／ 貸方計 ¥${yen(d)} ✓　${pv.newName ? `※取引先「${esc(pv.newName)}」は新規登録されます　` : ""}${!rememberWrap.hidden && rememberEl.checked ? "※この形を入力パターンとして覚えます" : ""}</p>
-      <div class="tablewrap"><table class="tbl prev">
-        <thead><tr><th>伝番</th><th>税率</th><th>借方</th><th>貸方</th><th>分野</th><th>取引先</th><th>摘要</th><th class="amt">金額</th><th title="${MARK_ALL}">印</th></tr></thead>
-        <tbody>${dayBand(date)}${voucherRows(vo, false)}</tbody></table></div>
-      <div class="actions">
-        <button type="button" class="sub" id="pv-back">戻って直す</button>
-        <button type="button" class="primary" id="pv-ok">この内容で登録</button>
-      </div></div>`);
-    $("pv-back").addEventListener("click", () => { closeModal(); });
-    $("pv-ok").addEventListener("click", () => { closeModal(); save(); });
-    $("pv-ok").focus();
+    const note = `借方計 ¥${yen(d)} ／ 貸方計 ¥${yen(d)} ✓　${pv.newName ? `※取引先「${esc(pv.newName)}」は新規登録されます　` : ""}${!rememberWrap.hidden && rememberEl.checked ? "※この形を入力パターンとして覚えます" : ""}`;
+    askPost([vo], { fixed: true, note }).then((ok) => { if (ok) save(); });
   }
 
   function askPriceChange(rec, total, anchorEl) {
@@ -1168,7 +1156,8 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
       };
       if (dueDate && oweLine) data.dueDate = dueDate; else if (isEdit && voucher.dueDate) data.dueDate = deleteField();
       if (!isEdit && draftRecId) data.recId = draftRecId;
-      if (!meWrap.hidden) { if (meEl.checked) data.kind = "monthend"; else if (isEdit && voucher.kind === "monthend") data.kind = deleteField(); }
+      if (autoME) { if (!meWrap.hidden) data.notME = meEl.checked ? deleteField() : true; } // 種別はそのまま、月次決算かどうかだけを切り替える
+      else if (!meWrap.hidden) { if (meEl.checked) data.kind = "monthend"; else if (isEdit && voucher.kind === "monthend") data.kind = deleteField(); }
       if (!viaWrap.hidden && viaEl.value) data.payVia = viaEl.value; else if (isEdit && voucher.payVia && voucher.kind !== "bnpl") data.payVia = deleteField();
       if (sameRes) { data.sameReason = sameRes.reason; if (sameRes.note) data.sameNote = sameRes.note; else if (isEdit && voucher.sameNote) data.sameNote = deleteField(); }
       else if (isEdit && voucher.sameReason) { data.sameReason = deleteField(); if (voucher.sameNote) data.sameNote = deleteField(); }
@@ -1257,14 +1246,9 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
   }
 
   // ---------- 登録の前にプレビュー／入力の保持／一時保存 ----------
-  const pvreqEl = isEdit ? null : q("pvreq");
-  if (pvreqEl) {
-    pvreqEl.checked = previewFirstOn();
-    pvreqEl.addEventListener("change", () => setPreviewFirst(pvreqEl.checked));
-  }
   // 登録の入口：「必ずプレビュー」がオンなら、先にプレビューを開く（登録はプレビューの「この内容で登録」から）
   function requestSave() {
-    if (pvreqEl && pvreqEl.checked) preview(); else save();
+    if (!document.getElementById("postcheck")) preview(); // 必ずプレビューを通る
   }
 
   function serialize() {
@@ -1506,12 +1490,6 @@ export function holdEntryForm() {
   if (entryApi && entryApi.alive && entryApi.alive()) entryApi.hold();
 }
 export function clearHeldEntry() { setHeld(null); }
-function previewFirstOn() {
-  try { return localStorage.getItem("ledger.previewFirst") === "1"; } catch (e) { return false; }
-}
-function setPreviewFirst(on) {
-  try { localStorage.setItem("ledger.previewFirst", on ? "1" : "0"); } catch (e) { /* 保存できなくても動く */ }
-}
 let draftList = null;
 async function ensureDrafts(force) {
   if (draftList && !force) return;

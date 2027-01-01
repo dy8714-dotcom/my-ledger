@@ -1,12 +1,14 @@
 // 月末の残高合わせ（手順I11m）：実際の残高を入れると、差額の仕訳（種別：残高合わせ）を作る
-import { allocOf } from "./subbal.js?v=0.2I69";
-import { prefillPoints } from "./subcore.js?v=0.2I69";
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I69";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I69";
+import { askPost } from "./confirm.js?v=0.2I71";
+import { closeMeta, closePartyId } from "./closemeta.js?v=0.2I71";
+import { loadDraft, saveDraft, clearDraft } from "./draft.js?v=0.2I71";
+import { allocOf } from "./subbal.js?v=0.2I71";
+import { prefillPoints } from "./subcore.js?v=0.2I71";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I71";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I71";
 import { doc, getDoc, setDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { prefillRows } from "./tickets.js?v=0.2I69";
-import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I69";
-import { previewTableHtml } from "./entry.js?v=0.2I69";
+import { prefillRows } from "./tickets.js?v=0.2I71";
+import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I71";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const DEFAULT_NOS = [1, 2, 21, 24];
@@ -99,23 +101,27 @@ export async function postAdjust(rows, month, date) {
   const fd = state.fields.find((f) => f.no === 68);
   const today = ymd(new Date());
   const batch = writeBatch(db);
-  const msgs = [], logItems = {};
+  const msgs = [], logItems = {}, queue = [], cancels = [];
   for (const r of rows) {
     const ref = doc(col("vouchers"), adjId(r.acc.id, month, date));
     const lines = r.lines;
     if (lines) {
       const seq = r.existing ? r.existing.seq : ++seqBase;
-      batch.set(ref, {
-        month, seq, date, entryDate: today, late: today > date, fieldId: fd ? fd.id : "", partyId: "", mark: "", kind: "adjust", batchId: date === lastDayOf(month) ? `adj-${month}` : `adj-${date}`, accId: r.acc.id,
+      const meta = await closeMeta({ id: ref.id, kind: "adjust", accId: r.acc.id, lines }, r.existing);
+      queue.push([ref, {
+        month, seq, date, entryDate: today, late: today > date, ...meta, mark: "", kind: "adjust", batchId: date === lastDayOf(month) ? `adj-${month}` : `adj-${date}`, accId: r.acc.id,
         lines, deleted: deleteField(), deletedAt: deleteField(), updatedAt: serverTimestamp(), ...(r.existing ? {} : { createdAt: serverTimestamp() })
-      }, { merge: true });
+      }]);
       msgs.push(`${r.acc.no}${hk(r.acc.name)}：差額 ¥${yen(Math.abs(r.diff))}（${month}-${seq}）`);
     } else if (r.existing) {
       batch.set(ref, { deleted: true, deletedAt: Date.now(), updatedAt: serverTimestamp() }, { merge: true });
       msgs.push(`${r.acc.no}${hk(r.acc.name)}：差額なし（前回の残高合わせを取り消し）`);
+      cancels.push(`${r.acc.no} ${hk(r.acc.name)}の前回の残高合わせ（${r.existing.month}-${r.existing.seq}）`);
     } else msgs.push(`${r.acc.no}${hk(r.acc.name)}：差額なし`);
     if (r.actual !== null && r.actual !== undefined && !SNAP_KEY[r.acc.no]) logItems[r.acc.id] = r.actual;
   }
+  if (!(await askPost(queue.map((q) => q[1]), { cancels }))) return null;
+  queue.forEach(([ref, data]) => batch.set(ref, data, { merge: true }));
   await batch.commit();
   if (Object.keys(logItems).length && date === lastDayOf(month)) { // 月の途中の確認は、月次締めの「済み」には数えない
     await setDoc(doc(col("meta"), "adjustLog"), { items: { [month]: logItems }, updatedAt: Date.now() }, { merge: true });
@@ -124,22 +130,6 @@ export async function postAdjust(rows, month, date) {
   state.allVouchers = null;
   await loadVouchers();
   return "登録しました。" + msgs.join("　");
-}
-
-function previewOn() { try { return localStorage.getItem("ledger.previewFirst") === "1"; } catch (e) { return false; } }
-
-function showPreview(items, date) {
-  return new Promise((resolve) => {
-    const month = monthOf(date), fd = state.fields.find((f) => f.no === 68), today = ymd(new Date());
-    const tables = items.map((it, i) => previewTableHtml({
-      id: "preview" + i, month, seq: "自動", date, entryDate: today, late: today > date, fieldId: fd ? fd.id : "", partyId: "", mark: "", lines: it.lines
-    })).join("");
-    openModal(`<div class="dialog wide" role="dialog" aria-modal="true"><h2>プレビュー（この内容で登録します）</h2>
-      <p class="note">${esc(date)}（${WD[new Date(date).getDay()]}）　${items.length}件</p>${tables}
-      <div class="actions"><button type="button" class="sub" id="adv-back">戻って直す</button><button type="button" class="primary" id="adv-ok">この内容で登録</button></div></div>`);
-    $("adv-back").addEventListener("click", () => { closeModal(); resolve(false); });
-    $("adv-ok").addEventListener("click", () => { closeModal(); resolve(true); });
-  });
 }
 
 // 画面
@@ -151,6 +141,7 @@ export async function renderAdjust(view) {
   let all, cfg;
   try { all = await loadAllVouchers(); cfg = await loadAdjustCfg(); }
   catch (err) { view.innerHTML = ""; showError("読み込みに失敗しました：" + (err.code || err.message)); return; }
+  const draft = loadDraft(isME ? "adj" : "adjmid", month);
   const nosNow = targetNos(all, month, cfg);
   const accs = nosNow.map(accByNo).filter((a) => a && !a.hidden);
   const rows = accs.map((a) => {
@@ -158,7 +149,7 @@ export async function renderAdjust(view) {
     const book = bookBalance(all, a.id, end, exId);
     const snap = SNAP_KEY[a.no] ? (isME ? snapTotal(a.no, month, all) : "off") : undefined;
     const logged = isME ? (cfg.log[month] || {})[a.id] : undefined;
-    return { acc: a, exId, existing, book, snap, init: snap !== undefined ? snap : logged };
+    return { acc: a, exId, existing, book, snap, init: snap !== undefined ? snap : draft[a.id] !== undefined ? draft[a.id] : logged };
   });
   const candidates = state.accounts.filter((a) => !a.hidden && ((a.kind === "asset" && a.no >= 0 && a.no <= 19) || a.no === 21 || a.no === 24)).sort((p, q) => p.no - q.no);
   view.innerHTML = `
@@ -175,12 +166,11 @@ export async function renderAdjust(view) {
       <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>科目</th><th class="amt">帳簿の残高</th><th class="amt">実際の残高</th><th class="amt">差額</th><th>仕訳案</th></tr></thead><tbody>
       ${rows.map((r, i) => `<tr data-i="${i}"><td>${esc(r.acc.no)} ${esc(hk(r.acc.name))} <button type="button" class="sub" data-led="${esc(r.acc.id)}">元帳</button></td>
         <td class="amt">${yen(r.book)}</td>
-        <td class="amt">${allocOf(r.acc.no).length ? `<span class="note">貸借内訳の「月末の実際の残高を入れる」で行います</span>` : r.snap === "off" ? `<span class="note">月末だけ（月末の内訳と比べます）</span>` : r.snap !== undefined ? (r.snap === null ? `<span class="note">内訳が未入力</span>` : `内訳 ${yen(r.snap)}`) + ` <button type="button" class="sub" data-snap="${r.acc.no}">月末の内訳</button>` : `<input type="text" inputmode="numeric" class="amt" style="width:110px;text-align:right" data-act="${i}" value="${r.init !== undefined ? r.init : ""}" aria-label="実際の残高"> <button type="button" class="sub" data-same="${i}" title="実際の残高が、帳簿の残高と同じとき">一致</button>`}</td>
+        <td class="amt">${allocOf(r.acc.no).length ? `<span class="note">貸借内訳の「月末の実際の残高を入れる」で行います</span>` : r.snap === "off" ? `<span class="note">月末だけ（月末の内訳と比べます）</span>` : r.snap !== undefined ? (r.snap === null ? `<span class="note">内訳が未入力</span>` : `内訳 ${yen(r.snap)}`) + ` <button type="button" class="sub" data-snap="${r.acc.no}">月末の内訳</button>` : `<input type="text" inputmode="numeric" class="amt" style="width:110px;text-align:right" data-act="${i}" value="${r.init !== undefined ? esc(String(r.init)) : ""}" aria-label="実際の残高"> <button type="button" class="sub" data-same="${i}" title="実際の残高が、帳簿の残高と同じとき">一致</button>`}</td>
         <td class="amt" data-diff="${i}"></td><td class="note" data-plan="${i}"></td></tr>`).join("")}
       </tbody></table></div>
       <p class="note" id="ad-msg"></p>
-      <div class="actions" style="justify-content:flex-start"><button type="button" class="sub" id="ad-pv">プレビュー</button><button type="button" class="primary" id="ad-save">登録</button>
-        <label class="note"><input type="checkbox" id="ad-pvreq" ${previewOn() ? "checked" : ""}> 登録の前に、必ずプレビューを見る</label></div>
+      <div class="actions" style="justify-content:flex-start"><button type="button" class="primary" id="ad-save">プレビュー</button><span class="note">プレビューで確認してから登録します</span></div>
       <p class="note">差額の仕訳は、分野「68」・種別「残高合わせ」で、${esc(end)}の日付に入ります。${isME ? "月末の日付なので、記帳一覧の「月次決算」の帯の下に並びます。" : "月末より前の日付なので、その日の普通の仕訳として入ります（月次決算には数えません）。"}現金・預金・電子マネーは、実際が多ければ貸方「49 雑収入」、少なければ借方「75 雑費」。商品券・ポイントは、貸借内訳の月末の内訳の合計との差で、増えたら「84 商品評価益」、減ったら「85 商品評価損」です。</p>
       <details open style="margin-top:8px"><summary class="note">対象の科目を選ぶ（残高のある現金・預金・電子マネーは、初めから入ります。月次締めのチェック対象にもなります）</summary>
         <div style="padding:6px 0 0"><button type="button" class="sub" id="ad-allsel">${candidates.every((a) => nosNow.includes(a.no)) ? "すべて外す" : "すべて選ぶ"}</button></div>
@@ -200,7 +190,6 @@ export async function renderAdjust(view) {
     if (!el) return;
     el.value = String(rows[i].book); el.dispatchEvent(new Event("input", { bubbles: true }));
   }));
-  $("ad-pvreq").addEventListener("change", (e) => { try { localStorage.setItem("ledger.previewFirst", e.target.checked ? "1" : "0"); } catch (err) { /* 保存できなくても動く */ } });
   view.querySelectorAll("button[data-led]").forEach((b) => b.addEventListener("click", () => {
     state.lg = state.lg || { cond: null, mode: "none" };
     state.lg.preset = { accountId: b.dataset.led, side: "both", fromM: month, toM: month, back: { month } };
@@ -232,7 +221,12 @@ export async function renderAdjust(view) {
     d.innerHTML = r.diff === 0 ? `<span class="ok">0 ✓</span>` : `<span class="ng">${r.diff > 0 ? "+" : "−"}${yen(Math.abs(r.diff))}</span>`;
     p.textContent = r.lines ? r.lines.map((l) => `${l.side === "debit" ? "借方" : "貸方"} ${(state.accountsById[l.accId] || {}).no} ${hk((state.accountsById[l.accId] || {}).name || "")}`).join(" ／ ") + ` ¥${yen(Math.abs(r.diff))}` : (r.existing ? "差額なし（前回の残高合わせを取り消し）" : "仕訳なし");
   });
-  view.addEventListener("input", (e) => { if (e.target.dataset && e.target.dataset.act !== undefined) show(); });
+  view.oninput = (e) => {
+    const i = e.target.dataset && e.target.dataset.act;
+    if (i === undefined) return;
+    saveDraft(isME ? "adj" : "adjmid", month, rows[Number(i)].acc.id, e.target.value);
+    show();
+  };
   show();
   const targets = () => calc().filter((r) => r.actual !== null && (r.lines || r.existing));
   const msg = (t) => { $("ad-msg").textContent = t; };
@@ -240,17 +234,9 @@ export async function renderAdjust(view) {
     const cs = calc().filter((r) => r.actual !== null);
     if (!cs.length) { msg("実際の残高を入れてください。"); return; }
     if (isClosed(month) && !window.confirm(`${month}月度は「締め済み」です。ここに仕訳を作ると、締めた時の残高とずれます。続けますか？`)) return;
-    $("ad-save").disabled = true; msg("登録しています…");
-    try { const t = await postAdjust(cs, month, end); me.adjNote = t; await renderAdjust(view); const m = $("ad-msg"); if (m) m.textContent = t; }
+    $("ad-save").disabled = true; msg("");
+    try { const t = await postAdjust(cs, month, end); if (t === null) { $("ad-save").disabled = false; return; } clearDraft(isME ? "adj" : "adjmid", month, cs.map((r) => r.acc.id)); me.adjNote = t; await renderAdjust(view); const m = $("ad-msg"); if (m) m.textContent = t; }
     catch (err) { console.error("[残高合わせ]", err); $("ad-save").disabled = false; msg("失敗しました：" + (err.code || err.message)); }
   };
-  $("ad-pv").addEventListener("click", async () => {
-    const t = targets().filter((r) => r.lines);
-    if (!t.length) { msg("プレビューする差額の仕訳がありません。"); return; }
-    if (await showPreview(t, end)) doSave();
-  });
-  $("ad-save").addEventListener("click", async () => {
-    if ($("ad-pvreq").checked) { const t = targets().filter((r) => r.lines); if (t.length && !(await showPreview(t, end))) return; }
-    doSave();
-  });
+  $("ad-save").addEventListener("click", doSave);
 }

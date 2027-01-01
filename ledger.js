@@ -1,11 +1,11 @@
 // 元帳・検索（条件で絞り込み、科目を1つ選ぶと残高を積み上げて表示）
-import { subName } from "./subcore.js?v=0.2I69";
-import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I69";
-import { state, col, loadAllVouchers } from "./state.js?v=0.2I69";
-import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I69";
-import { createCombo } from "./combo.js?v=0.2I69";
-import { openEdit } from "./entry.js?v=0.2I69";
-import { openBulkEdit } from "./bulkedit.js?v=0.2I69";
+import { subName } from "./subcore.js?v=0.2I71";
+import { kindOf, KINDS, kindChip } from "./kinds.js?v=0.2I71";
+import { state, col, loadAllVouchers } from "./state.js?v=0.2I71";
+import { $, esc, norm, hk, yen, parseAmount, WD, accChip, showError } from "./util.js?v=0.2I71";
+import { createCombo } from "./combo.js?v=0.2I71";
+import { openEdit } from "./entry.js?v=0.2I71";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I71";
 import { doc, getDoc, setDoc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";
@@ -31,7 +31,7 @@ function rangeOf(c) {
     const a = idxOf(c.fromM), b = idxOf(c.toM);
     return { lo: Math.min(a, b), hi: Math.max(a, b), dFrom: "", dTo: "" };
   }
-  const t = idxOf(todayKey());
+  const t = idxOf(todayKey()) - (c.period === "last" ? 1 : 0);
   return { lo: t, hi: t, dFrom: "", dTo: "" };
 }
 
@@ -192,7 +192,8 @@ function drawScreen(all) {
     <div class="lgbox panel">
       <div class="lgrow">
         ${L.backTo ? `<button type="button" class="sub" id="lg-back">← 残高合わせに戻る</button>` : ""}
-        <label>期間 <select id="lg-period"><option value="month">今月</option><option value="year">今年</option><option value="all">全期間</option><option value="custom">月度・日付を指定</option></select></label>
+        <label>期間 <select id="lg-period"><option value="month">今月</option><option value="last">先月</option><option value="year">今年</option><option value="all">全期間</option><option value="custom">月度・日付を指定</option></select></label>
+        <button type="button" class="sub" id="lg-last">先月</button>
         <span id="lg-custom" hidden>
           <input type="month" id="lg-fromM"> 〜 <input type="month" id="lg-toM">
           　または日付 <input type="date" id="lg-dFrom"> 〜 <input type="date" id="lg-dTo">
@@ -276,6 +277,7 @@ function drawScreen(all) {
   bindVal("lg-side", "side", "change"); bindVal("lg-min", "min"); bindVal("lg-max", "max"); bindVal("lg-memo", "memo");
   bindVal("lg-dFrom", "dateFrom", "change"); bindVal("lg-dTo", "dateTo", "change");
   $("lg-period").addEventListener("change", (e) => { C().period = e.target.value; syncControls(); update(); });
+  $("lg-last").addEventListener("click", () => { C().period = "last"; syncControls(); update(); });
   $("lg-fromM").addEventListener("change", (e) => { if (e.target.value) { C().fromM = ymToKey(e.target.value); update(); } });
   $("lg-toM").addEventListener("change", (e) => { if (e.target.value) { C().toM = ymToKey(e.target.value); update(); } });
   document.querySelectorAll(".checks input").forEach((cb) => cb.addEventListener("change", () => {

@@ -1,15 +1,16 @@
 // 支払い関係タブ：借入金（返済表・シミュレーション）／未払費用／買掛金
 // 借入は meta/loans = { items:[{id,name,accId,monthly,count,principal,startMonth,deduct,overrides,note}] }。利息は扱わない
-import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I69";
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I69";
-import { $, esc, yen, ymd, hk, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I69";
+import { askPost } from "./confirm.js?v=0.2I71";
+import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I71";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers } from "./state.js?v=0.2I71";
+import { $, esc, yen, ymd, hk, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I71";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { mIdx, mKey } from "./monthorder.js?v=0.2I69";
-import { loanPrincipal, loanSchedule, balanceAfter, endMonth, activeLoans, loanRows, simulate, accruedRows, liabilityBalance } from "./loancore.js?v=0.2I69";
-import { reloadBnpl } from "./bnpl.js?v=0.2I69";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I69";
-import { loanItems, accruedItems, dueState, buildPayLines, addDays } from "./paycore.js?v=0.2I69";
-import { isClosed } from "./state.js?v=0.2I69";
+import { mIdx, mKey } from "./monthorder.js?v=0.2I71";
+import { loanPrincipal, loanSchedule, balanceAfter, endMonth, activeLoans, loanRows, simulate, accruedRows, liabilityBalance } from "./loancore.js?v=0.2I71";
+import { reloadBnpl } from "./bnpl.js?v=0.2I71";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I71";
+import { loanItems, accruedItems, dueState, buildPayLines, addDays } from "./paycore.js?v=0.2I71";
+import { isClosed } from "./state.js?v=0.2I71";
 import { updateDoc, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { writeBatch } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
@@ -219,7 +220,7 @@ function clearForm(acc, amount, body, no) {
     <label>貸方の科目<select id="cl-acc"><option value="">選んでください</option>${counters.map((a) => `<option value="${esc(a.id)}">${a.no} ${esc(hk(a.name))}</option>`).join("")}</select></label>
     <label>日付<input type="date" id="cl-date" value="${esc(ymd(new Date()))}"></label>
     <p id="cl-msg" class="note"></p>
-    <div class="actions"><button type="button" class="sub" id="cl-x">やめる</button><button type="button" class="primary" id="cl-ok">消す仕訳を作る</button></div></div>`);
+    <div class="actions"><button type="button" class="sub" id="cl-x">やめる</button><button type="button" class="primary" id="cl-ok">プレビュー</button></div></div>`);
   $("cl-x").addEventListener("click", closeModal);
   $("cl-ok").addEventListener("click", async () => {
     const cid = $("cl-acc").value, date = $("cl-date").value;
@@ -231,8 +232,10 @@ function clearForm(acc, amount, body, no) {
       const seq = list.reduce((m, v) => Math.max(m, v.seq || 0), 0) + 1;
       const id = "v_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
       const mk = (side, accId) => ({ side, accId, amount, tax: 0, memo: `${hk(acc.name)}の残りの整理`, tags: [], biz: "life" });
+      const data = { month, seq, date, entryDate: ymd(new Date()), late: false, fieldId: "", partyId: "", mark: "", lines: [mk("debit", acc.id), mk("credit", cid)] };
+      if (!(await askPost([data]))) return;
       const b = writeBatch(db);
-      b.set(doc(col("vouchers"), id), { month, seq, date, entryDate: ymd(new Date()), late: false, fieldId: "", partyId: "", mark: "", lines: [mk("debit", acc.id), mk("credit", cid)], createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+      b.set(doc(col("vouchers"), id), { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
       await b.commit();
       state.allVouchers = null;
       closeModal(); renderAccrued(body, no);
@@ -326,7 +329,7 @@ export async function bulkPay(kind, onDone, pre) {
       <p class="ok">✓ 借方と貸方が合っています</p>
       <p class="note">保存すると：</p><ul>${eff.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>
       <p id="bp-msg" class="note"></p>
-      <div class="actions"><button type="button" class="sub" id="bp-back">戻って直す</button><button type="button" class="primary" id="bp-ok">この仕訳で保存する</button></div></div>`);
+      <div class="actions"><button type="button" class="sub" id="bp-back">戻って直す</button><button type="button" class="primary" id="bp-ok">プレビュー（分野・取引先）</button></div></div>`);
     $("bp-back").addEventListener("click", step1);
     $("bp-ok").addEventListener("click", async () => {
       const msg = (t) => { $("bp-msg").textContent = t; };
@@ -337,6 +340,7 @@ export async function bulkPay(kind, onDone, pre) {
         const id = "v_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
         const data = { month, seq, date: form.date, entryDate: ymd(new Date()), late: false, fieldId: "", partyId: "", mark: "", lines };
         if (payLinks.length) data.payLinks = payLinks;
+        if (!(await askPost([data]))) { $("bp-ok").disabled = false; return; }
         if (isBizExpense(data)) data.shoNo = await newShoNo(month);
         const b = writeBatch(db); b.set(doc(col("vouchers"), id), { ...data, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }); await b.commit();
         // 払う口座を覚える（種類ごと＋最後に使った口座）

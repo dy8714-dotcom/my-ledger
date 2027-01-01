@@ -1,6 +1,8 @@
 // 月割り償却（手順I2a）：資産の登録と予定表
-import { state, col, db, loadAssets, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I69";
-import { $, esc, yen, ymd, openModal, closeModal, showError } from "./util.js?v=0.2I69";
+import { askPost } from "./confirm.js?v=0.2I71";
+import { closeMeta } from "./closemeta.js?v=0.2I71";
+import { state, col, db, loadAssets, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I71";
+import { $, esc, yen, ymd, openModal, closeModal, showError } from "./util.js?v=0.2I71";
 import { doc, addDoc, updateDoc, writeBatch, getDoc, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 // ---------- 計算（画面に依存しない部分） ----------
@@ -208,7 +210,7 @@ function openForm(a) {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return ($("as-msg").textContent = "処理する日を入れてください。");
     $("lp-go").disabled = true;
     try {
-      await postLump(a, date, g("lp-acc"), g("lp-note").trim());
+      if ((await postLump(a, date, g("lp-acc"), g("lp-note").trim())) === null) { $("lp-go").disabled = false; return; }
       closeModal();
       renderAssets();
     } catch (err) {
@@ -349,7 +351,7 @@ function openDraftDialog(onDone) {
     ${d.map((x, i) => `<tr><td><input type="checkbox" data-i="${i}" checked></td><td>${esc(x.month)}</td><td>${esc(x.date)}</td><td>${esc(x.asset.name)}</td><td>${x.n}／${x.total}</td><td>${esc(accName(x.asset.expenseAccId))}</td><td>${esc(accName(x.asset.assetAccId))}</td><td class="amt">${yen(x.amount)}</td></tr>`).join("")}
     </tbody></table></div>
     <p id="dp-msg" class="note"></p>
-    <div class="actions"><button type="button" class="sub" id="dp-cancel">あとで</button><button type="button" class="primary" id="dp-ok">選んだ分を登録</button></div></div>`);
+    <div class="actions"><button type="button" class="sub" id="dp-cancel">あとで</button><button type="button" class="primary" id="dp-ok">選んだ分をプレビュー</button></div></div>`);
   $("dp-cancel").addEventListener("click", closeModal);
   $("dp-ok").addEventListener("click", async () => {
     const picks = [...document.querySelectorAll("#modal input[data-i]")].filter((c) => c.checked).map((c) => d[Number(c.dataset.i)]);
@@ -358,7 +360,8 @@ function openDraftDialog(onDone) {
     if (cm.length && !window.confirm(`${cm.join("・")}月度は締め済みです。償却を登録すると、締めたときの残高とずれます。続けますか？`)) return;
     $("dp-ok").disabled = true; $("dp-cancel").disabled = true;
     try {
-      await postDrafts(picks, (k) => { $("dp-msg").textContent = `登録しています… ${k}／${picks.length}`; });
+      const posted = await postDrafts(picks, (k) => { $("dp-msg").textContent = `登録しています… ${k}／${picks.length}`; });
+      if (posted === false) { $("dp-ok").disabled = false; $("dp-cancel").disabled = false; return; }
       closeModal();
       if (onDone) await onDone();
     } catch (err) {
@@ -373,6 +376,7 @@ function openDraftDialog(onDone) {
 export async function postDrafts(picks, onStep) {
   const nextSeq = {};
   let k = 0;
+  const queue = [];
   for (const p of picks) {
     if (!(p.month in nextSeq)) {
       const list = await fetchMonthVouchers(p.month);
@@ -392,6 +396,11 @@ export async function postDrafts(picks, onStep) {
       ],
       createdAt: serverTimestamp(), updatedAt: serverTimestamp()
     };
+    Object.assign(voucher, await closeMeta(voucher));
+    queue.push({ p, a, id, voucher });
+  }
+  if (!(await askPost(queue.map((q) => q.voucher)))) return false;
+  for (const { p, a, id, voucher } of queue) {
     const batch = writeBatch(db);
     batch.set(doc(col("vouchers"), id), voucher);
     const upd = { posted: arrayUnion({ month: p.month, voucherId: id }), updatedAt: serverTimestamp() };
@@ -497,15 +506,18 @@ export async function postLump(a, date, accId, note) {
   const today = ymd(new Date());
   const memo = note || `${a.name} 残額一括処理`;
   const biz = a.biz || (state.accountsById[accId] || {}).biz || "life";
-  const batch = writeBatch(db);
-  batch.set(doc(col("vouchers"), id), {
-    month, seq, date, entryDate: today, late: today > date, fieldId: "", partyId: "", mark: "", auto: "depreciation", kind: "depr", batchId: `depr-${month}`, lump: true, assetId: a.id,
+  const meta = await closeMeta({ kind: "depr", lump: true });
+  const data = {
+    month, seq, date, entryDate: today, late: today > date, ...meta, mark: "", auto: "depreciation", kind: "depr", batchId: `depr-${month}`, lump: true, assetId: a.id,
     lines: [
       { side: "debit", accId, amount, tax: 0, memo, tags: [], biz },
       { side: "credit", accId: a.assetAccId, amount, tax: 0, memo, tags: [], biz }
     ],
     createdAt: serverTimestamp(), updatedAt: serverTimestamp()
-  });
+  };
+  if (!(await askPost([data]))) return null;
+  const batch = writeBatch(db);
+  batch.set(doc(col("vouchers"), id), data);
   batch.update(doc(col("assets"), a.id), { status: "disposed", disposedDate: date, disposedNote: memo, posted: arrayUnion({ month, voucherId: id, lump: true }), updatedAt: serverTimestamp() });
   await batch.commit();
   a.status = "disposed"; a.disposedDate = date; a.disposedNote = memo; a.posted = [...(a.posted || []), { month, voucherId: id, lump: true }];

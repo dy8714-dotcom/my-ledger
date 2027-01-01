@@ -1,22 +1,25 @@
 // 月末（手順I3）：金融資産の評価替え
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I69";
-import { pendingDrafts } from "./assets.js?v=0.2I69";
-import { monthStatus } from "./recurring.js?v=0.2I69";
-import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I69";
-import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I69";
+import { askPost } from "./confirm.js?v=0.2I71";
+import { closeMeta, blankClosing, fillBlankClosing } from "./closemeta.js?v=0.2I71";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I71";
+import { pendingDrafts } from "./assets.js?v=0.2I71";
+import { monthStatus } from "./recurring.js?v=0.2I71";
+import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I71";
+import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I71";
 import { doc, getDocs, writeBatch, setDoc, deleteField, serverTimestamp, arrayUnion } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { presetSalary } from "./salary.js?v=0.2I69";
-import { isPre, warnOn, setWarn, evalFound, preBannerHtml } from "./preimport.js?v=0.2I69";
-import { schedule, listBnpl, reloadBnpl } from "./bnpl.js?v=0.2I69";
-import { prepaidList } from "./settle.js?v=0.2I69";
-import { allocOf } from "./subbal.js?v=0.2I69";
-import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I69";
-import { loadLoans, openPayments } from "./payments.js?v=0.2I69";
-import { pendingForMonth } from "./paycore.js?v=0.2I69";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I69";
-import { renderCheck } from "./check.js?v=0.2I69";
-import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I69";
-import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I69";
+import { presetSalary } from "./salary.js?v=0.2I71";
+import { isPre, warnOn, setWarn, evalFound, preBannerHtml } from "./preimport.js?v=0.2I71";
+import { schedule, listBnpl, reloadBnpl } from "./bnpl.js?v=0.2I71";
+import { prepaidList } from "./settle.js?v=0.2I71";
+import { loadDraft, saveDraft, clearDraft } from "./draft.js?v=0.2I71";
+import { allocOf } from "./subbal.js?v=0.2I71";
+import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I71";
+import { loadLoans, openPayments } from "./payments.js?v=0.2I71";
+import { pendingForMonth } from "./paycore.js?v=0.2I71";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I71";
+import { renderCheck } from "./check.js?v=0.2I71";
+import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I71";
+import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I71";
 
 const EVAL_NOS = [26, 27, 28, 29, 30]; // 評価替えの対象（金融資産）
 // 評価益・評価損の科目：仮想通貨＝80/81、そのほか（株）＝82/83
@@ -68,7 +71,7 @@ export async function renderMonthEnd() {
     <button type="button" data-sub="check" class="${me.sub === "check" ? "active" : ""}">仕訳チェック</button>
     <button type="button" data-sub="eval" class="${me.sub === "eval" ? "active" : ""}">評価替え</button>
     <button type="button" data-sub="adjust" class="${me.sub === "adjust" ? "active" : ""}">残高合わせ</button>
-    <button type="button" data-sub="alloc" class="${me.sub === "alloc" ? "active" : ""}">按分</button></div><div id="me-pre-host"></div><div id="me-body"></div>`;
+    <button type="button" data-sub="alloc" class="${me.sub === "alloc" ? "active" : ""}">按分</button></div><div id="me-blank-host"></div><div id="me-pre-host"></div><div id="me-body"></div>`;
   document.querySelector("#view .subtabs").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-sub]");
     if (!b) return;
@@ -81,11 +84,25 @@ export async function renderMonthEnd() {
       $("pre-warn").addEventListener("change", (e) => { setWarn(e.target.checked); });
     }).catch(() => {});
   }
+  renderBlank();
   if (me.sub === "close") return renderClose($("me-body"));
   if (me.sub === "check") return renderCheck($("me-body"));
   if (me.sub === "adjust") return renderAdjust($("me-body"));
   if (me.sub === "alloc") return renderAlloc($("me-body"));
   return renderEval($("me-body"));
+}
+
+// 分野・取引先が空の決算仕訳があれば、まとめて入れるボタンを出す
+async function renderBlank() {
+  let all; try { all = await loadAllVouchers(); } catch (e) { return; }
+  const n = blankClosing(all).length, host = $("me-blank-host");
+  if (!host || !n) return;
+  host.innerHTML = `<div class="askbox"><p>分野・取引先が空欄の決算の仕訳が <strong>${n}件</strong> あります。分野は「68 決算・調整」、取引先は内容に合わせて入れます（金額・科目は変わりません）。 <button type="button" class="primary" id="me-fill">空欄に入れる</button></p></div>`;
+  $("me-fill").addEventListener("click", async () => {
+    $("me-fill").disabled = true;
+    try { const c = await fillBlankClosing(); host.innerHTML = `<p class="note">${c}件に、分野と取引先を入れました。</p>`; }
+    catch (err) { console.error("[決算仕訳の分野・取引先]", err); $("me-fill").disabled = false; showError("保存に失敗しました：" + (err.code || err.message)); }
+  });
 }
 
 async function renderEval(view) {
@@ -104,6 +121,7 @@ async function renderEval(view) {
     const rec = vals.find((x) => x.id === `${acc.id}_${me.date}`);
     return { acc, book: balanceAt(all, acc.id, me.date, ex), exId: ex, existing: live.get(ex), rec };
   });
+  const draft = loadDraft("eval", month);
   const wd = new Date(me.date + "T00:00:00").getDay();
   const isEnd = me.date === monthEnd;
   view.innerHTML = `
@@ -124,12 +142,12 @@ async function renderEval(view) {
       </div>
       <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>科目</th><th class="amt">帳簿の残高</th><th class="amt">時価（入力）</th><th class="amt">差額</th><th>作られる仕訳</th><th>いまの状態</th></tr></thead><tbody>
       ${rows.map((r, i) => `<tr data-i="${i}"><td>${esc(r.acc.no)} ${esc(hk(r.acc.name))}</td><td class="amt">${yen(r.book)}</td>
-        <td class="amt"><input class="me-val" data-i="${i}" inputmode="numeric" style="width:120px;text-align:right" value="${r.rec ? esc(r.rec.value) : ""}" placeholder="${isPre(month) && !r.rec ? esc(yen(r.book)) : "評価額"}"></td>
+        <td class="amt"><input class="me-val" data-i="${i}" inputmode="numeric" style="width:120px;text-align:right" value="${draft[r.acc.id] !== undefined ? esc(draft[r.acc.id]) : r.rec ? esc(r.rec.value) : ""}" placeholder="${isPre(month) && !r.rec ? esc(yen(r.book)) : "評価額"}"></td>
         <td class="amt me-diff"></td><td class="me-plan"></td>
         <td class="note">${r.existing ? `評価替え済み（${esc(r.existing.month)}-${esc(r.existing.seq)}）` : r.rec ? `記録済み ¥${yen(r.rec.value)}` : isPre(month) ? "取り込み前（シートで済み）" : "未入力"}</td></tr>`).join("")}
       </tbody></table></div>
       <p id="me-msg" class="note"></p>
-      <div class="actions" style="justify-content:flex-start"><button type="button" class="primary" id="me-go">${isEnd ? "評価替えを登録" : "記録だけ保存"}</button></div>
+      <div class="actions" style="justify-content:flex-start"><button type="button" class="primary" id="me-go">${isEnd ? "プレビュー" : "記録だけ保存"}</button></div>
     </section>`;
   $("me-prev").addEventListener("click", () => { me.month = shiftMonth(month, -1); me.date = ""; renderMonthEnd(); });
   $("me-next").addEventListener("click", () => { me.month = shiftMonth(month, 1); me.date = ""; renderMonthEnd(); });
@@ -149,7 +167,7 @@ async function renderEval(view) {
       planEl.textContent = !isEnd ? "（記録のみ）" : p.voucher ? `${state.accountsById[p.voucher.lines[0].accId].no} ${hk(state.accountsById[p.voucher.lines[0].accId].name)} ／ ${state.accountsById[p.voucher.lines[1].accId].no} ${hk(state.accountsById[p.voucher.lines[1].accId].name)}　¥${yen(Math.abs(p.diff))}` : "差額なし（仕訳なし）";
     });
   };
-  document.querySelector(".tablewrap").addEventListener("input", redraw);
+  document.querySelector(".tablewrap").addEventListener("input", (e) => { const i = e.target.dataset && e.target.dataset.i; if (i !== undefined && rows[+i]) saveDraft("eval", month, rows[+i].acc.id, e.target.value); redraw(); });
   redraw();
   $("me-go").addEventListener("click", async () => {
     const todo = [];
@@ -164,6 +182,8 @@ async function renderEval(view) {
     $("me-go").disabled = true;
     try {
       const made = await postEval(todo, month, me.date, isEnd, live);
+      if (made === null) { $("me-go").disabled = false; return; }
+      clearDraft("eval", month, todo.map((r) => r.acc.id));
       state.me.note = made;
       await renderMonthEnd();
       $("me-msg").textContent = made;
@@ -178,7 +198,7 @@ async function renderEval(view) {
 // 評価替えの登録。仕訳のidは「科目×月」で固定なので、同じ月にやり直しても二重にならない
 export async function postEval(todo, month, date, isEnd, live) {
   const batch = writeBatch(db);
-  const msgs = [];
+  const msgs = [], queue = [], cancels = [];
   let seqBase = null;
   const today = ymd(new Date());
   for (const r of todo) {
@@ -193,19 +213,23 @@ export async function postEval(todo, month, date, isEnd, live) {
           if (seqBase === null) { const list = await fetchMonthVouchers(month); seqBase = Math.max(list.maxSeqAll || 0, ...list.map((v) => v.seq || 0)); }
           seq = ++seqBase;
         }
-        batch.set(ref, {
-          month, seq, date, entryDate: today, late: today > date, fieldId: "", partyId: "", mark: "", auto: "valuation", kind: "valuation", batchId: `val-${month}`, accId: r.acc.id,
+        const meta = await closeMeta({ id: r.exId, kind: "valuation", accId: r.acc.id, lines: p.voucher.lines }, r.existing);
+        queue.push([ref, {
+          month, seq, date, entryDate: today, late: today > date, ...meta, mark: "", auto: "valuation", kind: "valuation", batchId: `val-${month}`, accId: r.acc.id,
           lines: p.voucher.lines, deleted: deleteField(), deletedAt: deleteField(), updatedAt: serverTimestamp(), ...(r.existing ? {} : { createdAt: serverTimestamp() })
-        }, { merge: true });
+        }]);
         voucherId = r.exId;
         msgs.push(`${r.acc.no}${r.acc.name}：${p.diff > 0 ? "評価益" : "評価損"} ¥${yen(Math.abs(p.diff))}（${month}-${seq}）`);
       } else if (r.existing) {
         batch.set(ref, { deleted: true, deletedAt: Date.now(), updatedAt: serverTimestamp() }, { merge: true }); // 差額がなくなったら前回の評価替えは取り消す（30日は戻せる）
+        cancels.push(`${r.acc.no} ${r.acc.name}の前回の評価替え（${r.existing.month}-${r.existing.seq}）`);
         msgs.push(`${r.acc.no}${r.acc.name}：差額なし（前回の評価替えを取り消し）`);
       } else msgs.push(`${r.acc.no}${r.acc.name}：差額なし`);
     } else msgs.push(`${r.acc.no}${r.acc.name}：時価 ¥${yen(r.value)} を記録`);
     batch.set(doc(col("valuations"), `${r.acc.id}_${date}`), { accId: r.acc.id, date, month, value: r.value, voucherId, updatedAt: serverTimestamp() }, { merge: true });
   }
+  if (!(await askPost(queue.map((q) => q[1]), { cancels }))) return null;
+  queue.forEach(([ref, data]) => batch.set(ref, data, { merge: true }));
   await batch.commit();
   state.allVouchers = null;
   await loadVouchers();

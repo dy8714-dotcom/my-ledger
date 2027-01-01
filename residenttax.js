@@ -1,9 +1,10 @@
 // 給与外税金支払（自分で納付）：住民税・固定資産税など。税の種類ごとに、年度・期・もとの納期限（月末）を持つ。納めたら記帳する
-import { state, col, db, fetchMonthVouchers, loadVouchers, loadParties, loadAllVouchers, isClosed } from "./state.js?v=0.2I69";
-import { $, esc, yen, ymd, monthOf, showError, openModal, closeModal } from "./util.js?v=0.2I69";
-import { taxSheetHtml, printPages } from "./salprint.js?v=0.2I69";
-import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I69";
-import { offReason, shiftBusiness } from "./holidays.js?v=0.2I69";
+import { askPost } from "./confirm.js?v=0.2I71";
+import { state, col, db, fetchMonthVouchers, loadVouchers, loadParties, loadAllVouchers, isClosed } from "./state.js?v=0.2I71";
+import { $, esc, yen, ymd, monthOf, showError, openModal, closeModal } from "./util.js?v=0.2I71";
+import { taxSheetHtml, printPages } from "./salprint.js?v=0.2I71";
+import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I71";
+import { offReason, shiftBusiness } from "./holidays.js?v=0.2I71";
 import { doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const pad = (n) => String(n).padStart(2, "0");
@@ -284,12 +285,13 @@ async function pay(host, ns, lead) {
     <p class="note">${esc(date)}　取引先：${esc(K.name)}　分野：66 税金・社会保険　${picks.map((p) => "第" + p.n + "期").join("・")}　総額 ¥${yen(picks.reduce((x, p) => x + p.amount, 0))}${cashTotal < picks.reduce((x, p) => x + p.amount, 0) ? `　うち充当 ¥${yen(picks.reduce((x, p) => x + p.offset, 0))}（現金は動きません）` : ""}</p>
     <table class="tbl" style="min-width:0"><thead><tr><th>借方</th><th>貸方</th></tr></thead><tbody><tr><td>${side("debit")}</td><td>${side("credit")}</td></tr></tbody></table>
     <p id="tx-msg" class="note"></p>
-    <div class="actions"><button type="button" class="sub" id="tx-x">閉じる</button><button type="button" class="primary" id="tx-ok">この内容で記帳する</button></div></div>`);
+    <div class="actions"><button type="button" class="sub" id="tx-x">閉じる</button><button type="button" class="primary" id="tx-ok">プレビュー</button></div></div>`);
   $("tx-x").addEventListener("click", closeModal);
   $("tx-ok").addEventListener("click", async () => {
     try {
       $("tx-ok").disabled = true;
       v.partyId = await ensureTaxParty(K.name);
+      if (!(await askPost([v]))) { $("tx-ok").disabled = false; return; }
       const list = await fetchMonthVouchers(v.month);
       const today = ymd(new Date());
       const shoNo = isBizExpense(v) ? await newShoNo(v.month) : 0;

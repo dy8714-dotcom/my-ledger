@@ -1,7 +1,8 @@
 // 後払い（手順I11g）：Paidy・メルペイスマート払いなどの後払い会社と、引落の予定・記帳
-import { state, col, db, fetchMonthVouchers, loadVouchers, loadAllVouchers, isClosed } from "./state.js?v=0.2I69";
-import { $, esc, yen, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I69";
-import { shiftBusiness, offReason } from "./holidays.js?v=0.2I69";
+import { askPost } from "./confirm.js?v=0.2I71";
+import { state, col, db, fetchMonthVouchers, loadVouchers, loadAllVouchers, isClosed } from "./state.js?v=0.2I71";
+import { $, esc, yen, ymd, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I71";
+import { shiftBusiness, offReason } from "./holidays.js?v=0.2I71";
 import { doc, getDocs, setDoc, updateDoc, serverTimestamp, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
@@ -156,7 +157,7 @@ function payDialog(host, list, r) {
     <div class="actions" style="justify-content:flex-start"><button type="button" class="sub" id="bp-addx">差額の行を追加</button></div>
     <table class="tbl mtbl"><thead><tr><th>借方</th><th class="amt">金額</th><th>貸方</th><th class="amt">金額</th></tr></thead><tbody id="bp-prev"></tbody></table>
     <p class="note" id="bp-bal"></p><p class="note" id="bp-msg"></p>
-    <div class="actions"><button type="button" class="sub" id="bp-cancel">やめる</button><button type="button" class="primary" id="bp-save">${ex ? "記帳し直す" : "記帳する"}</button></div></div>`);
+    <div class="actions"><button type="button" class="sub" id="bp-cancel">やめる</button><button type="button" class="primary" id="bp-save">${ex ? "プレビュー（記帳し直す）" : "プレビュー"}</button></div></div>`);
   const nm = (id) => { const a = state.accountsById[id]; return a ? `${a.no} ${a.name}` : "？"; };
   const parse = (s) => { const n = Number(String(s).replace(/[,，\s¥円]/g, "")); return Number.isFinite(n) ? Math.round(n) : 0; };
   const drawX = () => {
@@ -194,10 +195,14 @@ function payDialog(host, list, r) {
       let seq = ex ? ex.seq : 0;
       if (!seq) { const l = await fetchMonthVouchers(month); seq = Math.max(l.maxSeqAll || 0, ...l.map((x) => x.seq || 0)) + 1; }
       const today = ymd(new Date());
-      await setDoc(doc(col("vouchers"), id), {
+      const data = {
         month, seq, date: st.date, entryDate: ex ? ex.entryDate || today : today, late: today > st.date, fieldId: "", partyId: B.partyId || "", mark: "",
         kind: "bnpl", batchId: `bnpl-${r.cycle}`, payVia: B.id, cycle: r.cycle, lines: res.lines, updatedAt: serverTimestamp(), ...(ex ? {} : { createdAt: serverTimestamp() })
-      }, { merge: true });
+      };
+      if (ex && ex.fieldId) data.fieldId = ex.fieldId;
+      if (ex && ex.partyId) data.partyId = ex.partyId;
+      if (!(await askPost([data]))) return;
+      await setDoc(doc(col("vouchers"), id), data, { merge: true });
       state.allVouchers = null; await loadVouchers(); closeModal(); renderBnpl();
     } catch (err) { console.error("[後払い]", err); msg.textContent = "記帳に失敗しました：" + (err.code || err.message); }
   });

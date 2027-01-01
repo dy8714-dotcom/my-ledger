@@ -1,8 +1,10 @@
 // 按分（手順I12b）：生活の経費のうち事業にあたる分を、科目×月で1件の仕訳（種別：按分）にして移す
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadAllocRules, loadParties, isClosed } from "./state.js?v=0.2I69";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, openModal, closeModal, showError } from "./util.js?v=0.2I69";
+import { askPost } from "./confirm.js?v=0.2I71";
+import { closeMeta, closePartyId } from "./closemeta.js?v=0.2I71";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadAllocRules, loadParties, isClosed } from "./state.js?v=0.2I71";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, openModal, closeModal, showError } from "./util.js?v=0.2I71";
 import { doc, setDoc, updateDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { previewTableHtml } from "./entry.js?v=0.2I69";
+import { previewTableHtml } from "./entry.js?v=0.2I71";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const ALLOC_CANDIDATES = [71, 56, 68]; // 通信費・車両費・ソフト・AI利用料
@@ -113,24 +115,38 @@ export function applyRatio(rules, { accId, partyId, keyword = "", ratio, scope, 
 
 // ---------- 仕訳の登録 ----------
 export async function postAlloc(items, month) {
+  return postAllocMany([{ items, month }]);
+}
+// 複数の月度をまとめて、1回のプレビューで確認して登録する
+export async function postAllocMany(groups) {
   // items: [{acc, lines|null, existing}]
-  const date = lastDayOf(month), today = ymd(new Date());
-  const cur = month === state.month ? state.vouchers : await fetchMonthVouchers(month);
-  let seqBase = Math.max(cur.maxSeqAll || 0, ...cur.map((v) => Number(v.seq) || 0), 0);
+  const today = ymd(new Date());
   const fd = state.fields.find((f) => f.no === 68);
-  const batch = writeBatch(db), msgs = [];
-  for (const it of items) {
-    const ref = doc(col("vouchers"), allocVid(it.acc.no, month));
-    if (it.lines) {
-      const seq = it.existing ? it.existing.seq : ++seqBase;
-      batch.set(ref, { month, seq, date, entryDate: today, late: today > date, fieldId: fd ? fd.id : "", partyId: "", mark: "", kind: "alloc", batchId: `alloc-${month}`, sameReason: "alloc", lines: it.lines, deleted: deleteField(), deletedAt: deleteField(), updatedAt: serverTimestamp(), ...(it.existing ? {} : { createdAt: serverTimestamp() }) }, { merge: true });
-      msgs.push(`${it.acc.no}${hk(it.acc.name)} ¥${yen(sumSide(it.lines, "credit"))}（${month}-${seq}）`);
-    } else if (it.existing) {
-      batch.set(ref, { deleted: true, deletedAt: Date.now(), updatedAt: serverTimestamp() }, { merge: true });
-      msgs.push(`${it.acc.no}${hk(it.acc.name)}：按分なし（前の仕訳を取り消し）`);
+  const queue = [], msgs = [], cancels = [];
+  for (const { items, month } of groups) {
+    const date = lastDayOf(month);
+    const cur = month === state.month ? state.vouchers : await fetchMonthVouchers(month);
+    let seqBase = Math.max(cur.maxSeqAll || 0, ...cur.map((v) => Number(v.seq) || 0), 0);
+    for (const it of items) {
+      const ref = doc(col("vouchers"), allocVid(it.acc.no, month));
+      if (it.lines) {
+        const seq = it.existing ? it.existing.seq : ++seqBase;
+        const meta = await closeMeta({ kind: "alloc", lines: it.lines }, it.existing);
+        queue.push([ref, { month, seq, date, entryDate: today, late: today > date, ...meta, mark: "", kind: "alloc", batchId: `alloc-${month}`, sameReason: "alloc", lines: it.lines, deleted: deleteField(), deletedAt: deleteField(), updatedAt: serverTimestamp(), ...(it.existing ? {} : { createdAt: serverTimestamp() }) }]);
+        msgs.push(`${it.acc.no}${hk(it.acc.name)} ¥${yen(sumSide(it.lines, "credit"))}（${month}-${seq}）`);
+      } else if (it.existing) {
+        queue.push([ref, null]);
+        cancels.push(`${month}月度 ${it.acc.no} ${hk(it.acc.name)}の按分`);
+        msgs.push(`${it.acc.no}${hk(it.acc.name)}：按分なし（前の仕訳を取り消し）`);
+      }
     }
   }
-  await batch.commit();
+  if (!(await askPost(queue.filter((q) => q[1]).map((q) => q[1]), { cancels }))) return null;
+  for (let i = 0; i < queue.length; i += 400) {
+    const batch = writeBatch(db);
+    queue.slice(i, i + 400).forEach(([ref, data]) => batch.set(ref, data || { deleted: true, deletedAt: Date.now(), updatedAt: serverTimestamp() }, { merge: true }));
+    await batch.commit();
+  }
   state.allVouchers = null; await loadVouchers();
   return msgs;
 }
@@ -156,7 +172,7 @@ export async function renderAlloc(view) {
       <td class="amt num" data-biz="${i}">${g.ratio === null ? "" : yen(g.biz)}</td>
       <td>${g.ratio === null ? `<span class="chip late">未決定</span>` : g.ratio === 0 ? `<span class="chip">生活と決定</span>` : `<span class="chip biz">事業 ${g.ratio}%</span>`}</td></tr>`; }).join("") || `<tr><td colspan="7" class="muted">この月度の「生活」の明細はありません。</td></tr>`}
     </tbody></table></div>
-    ${p.lines ? `<div style="margin-top:6px"><span class="note">作られる仕訳：</span>${previewTableHtml({ id: "pv" + p.acc.no, month, seq: "自動", date: lastDayOf(month), entryDate: ymd(new Date()), late: false, fieldId: (state.fields.find((f) => f.no === 68) || {}).id || "", partyId: "", mark: "", lines: p.lines })}</div>` : ""}`).join("");
+    ${p.lines ? `<div style="margin-top:6px"><span class="note">作られる仕訳：</span>${previewTableHtml({ id: "pv" + p.acc.no, month, seq: "自動", date: lastDayOf(month), entryDate: ymd(new Date()), late: false, fieldId: (state.fields.find((f) => f.no === 68) || {}).id || "", partyId: closePartyId({ kind: "alloc", lines: p.lines }), mark: "", lines: p.lines })}</div>` : ""}`).join("");
   view.innerHTML = `
     <div class="monthbar"><button type="button" class="navbtn" id="al-prev" aria-label="前の月度">◀</button><h2>${esc(month)}月度の按分</h2><button type="button" class="navbtn" id="al-next" aria-label="次の月度">▶</button></div>
     <section class="panel"><h3><span class="bar"></span>按分する科目</h3>
@@ -213,6 +229,7 @@ export async function renderAlloc(view) {
       if (und && !window.confirm(`割合が未決定の取引先が${und}件あります。未決定は生活のままです。続けますか？`)) return;
       if (isClosed(month) && !window.confirm(`${month}月度は「締め済み」です。ここに仕訳を作ると、締めた時の残高とずれます。続けますか？`)) return;
       const ms = await postAlloc(items, month);
+      if (ms === null) return;
       await renderAlloc(view); const m = $("al-msg"); if (m) m.textContent = "登録しました。" + ms.join("　");
     } catch (err) { console.error("[按分]", err); msg("失敗しました：" + (err.code || err.message)); }
   });
@@ -251,7 +268,7 @@ function pastDialog(view, all) {
     ${rows.map((r, i) => `<tr><td>${esc(r.month)}</td><td>${esc(r.acc.no)} ${esc(hk(r.acc.name))}</td><td>${esc(hk(partyName(r.g.partyId)))}${r.g.rule && r.g.rule.keyword ? `（${esc(r.g.rule.keyword)}）` : ""}</td><td class="amt num">${yen(r.g.amount)}</td><td class="amt"><input type="text" inputmode="numeric" data-pr="${i}" style="width:64px;text-align:right" value="${r.g.ratio === null ? "" : r.g.ratio}"></td></tr>`).join("") || `<tr><td colspan="5" class="muted">対象の明細はありません。</td></tr>`}
     </tbody></table></div>
     <p class="note" id="pa-msg"></p>
-    <div class="actions"><button type="button" class="sub" id="pa-cancel">閉じる</button><button type="button" class="primary" id="pa-ok">割合を保存して、仕訳を作る</button></div></div>`);
+    <div class="actions"><button type="button" class="sub" id="pa-cancel">閉じる</button><button type="button" class="primary" id="pa-ok">割合を保存して、プレビュー</button></div></div>`);
   $("pa-cancel").addEventListener("click", closeModal);
   $("pa-ok").addEventListener("click", async () => {
     try {
@@ -264,10 +281,12 @@ function pastDialog(view, all) {
       const all2 = await loadAllVouchers(), months = [...new Set(rows.map((r) => r.month))];
       if (months.some(isClosed) && !window.confirm("締め済みの月が含まれます。仕訳を作ると、締めた時の残高とずれます。続けますか？")) return;
       let n = 0;
+      const groups = [];
       for (const m of months) {
         const items = accs.map((a) => ({ acc: a, ...planAlloc(all2, a, m), existing: all2.find((v) => v.id === allocVid(a.no, m) && !v.deleted) || null })).filter((p) => p.lines || p.existing);
-        if (items.length) { await postAlloc(items, m); n += items.length; }
+        if (items.length) { groups.push({ items, month: m }); n += items.length; }
       }
+      if ((await postAllocMany(groups)) === null) return;
       closeModal(); await renderAlloc(view); const mm = $("al-msg"); if (mm) mm.textContent = `過去分の按分仕訳を${n}件、作りました（作り直しを含む）。`;
     } catch (err) { console.error("[按分 過去分]", err); $("pa-msg").textContent = "失敗しました：" + (err.code || err.message); }
   });
