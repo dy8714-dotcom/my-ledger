@@ -1,11 +1,12 @@
 // 月末の残高合わせ（手順I11m）：実際の残高を入れると、差額の仕訳（種別：残高合わせ）を作る
-import { prefillPoints } from "./subcore.js?v=0.2I68";
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I68";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I68";
+import { allocOf } from "./subbal.js?v=0.2I69";
+import { prefillPoints } from "./subcore.js?v=0.2I69";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I69";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I69";
 import { doc, getDoc, setDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { prefillRows } from "./tickets.js?v=0.2I68";
-import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I68";
-import { previewTableHtml } from "./entry.js?v=0.2I68";
+import { prefillRows } from "./tickets.js?v=0.2I69";
+import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I69";
+import { previewTableHtml } from "./entry.js?v=0.2I69";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const DEFAULT_NOS = [1, 2, 21, 24];
@@ -15,7 +16,7 @@ const lastDayOf = (m) => {
   return `${2000 + y}-${String(mm).padStart(2, "0")}-${String(new Date(2000 + y, mm, 0).getDate()).padStart(2, "0")}`;
 };
 // 月末の残高合わせは「科目×月」で1件。月の途中の確認は「科目×日付」で1件（その日の普通の仕訳）
-const adjId = (accId, month, date) => (!date || date === lastDayOf(month) ? `adj_${accId}_${month.replace(".", "_")}` : `adj_${accId}_${date.replace(/-/g, "")}`);
+export const adjId = (accId, month, date) => (!date || date === lastDayOf(month) ? `adj_${accId}_${month.replace(".", "_")}` : `adj_${accId}_${date.replace(/-/g, "")}`);
 const firstDayOf = (m) => lastDayOf(m).slice(0, 8) + "01";
 // 確認する日付の初期値：今日。ただし、その月度の範囲に収める（12/31より後なら12/31）
 export const clampDate = (today, month) => { const a = firstDayOf(month), b = lastDayOf(month); return today < a ? a : today > b ? b : today; };
@@ -174,7 +175,7 @@ export async function renderAdjust(view) {
       <div class="tablewrap"><table class="tbl" style="min-width:0"><thead><tr><th>科目</th><th class="amt">帳簿の残高</th><th class="amt">実際の残高</th><th class="amt">差額</th><th>仕訳案</th></tr></thead><tbody>
       ${rows.map((r, i) => `<tr data-i="${i}"><td>${esc(r.acc.no)} ${esc(hk(r.acc.name))} <button type="button" class="sub" data-led="${esc(r.acc.id)}">元帳</button></td>
         <td class="amt">${yen(r.book)}</td>
-        <td class="amt">${r.snap === "off" ? `<span class="note">月末だけ（月末の内訳と比べます）</span>` : r.snap !== undefined ? (r.snap === null ? `<span class="note">内訳が未入力</span>` : `内訳 ${yen(r.snap)}`) + ` <button type="button" class="sub" data-snap="${r.acc.no}">月末の内訳</button>` : `<input type="text" inputmode="numeric" class="amt" style="width:110px;text-align:right" data-act="${i}" value="${r.init !== undefined ? r.init : ""}" aria-label="実際の残高"> <button type="button" class="sub" data-same="${i}" title="実際の残高が、帳簿の残高と同じとき">一致</button>`}</td>
+        <td class="amt">${allocOf(r.acc.no).length ? `<span class="note">貸借内訳の「月末の実際の残高を入れる」で行います</span>` : r.snap === "off" ? `<span class="note">月末だけ（月末の内訳と比べます）</span>` : r.snap !== undefined ? (r.snap === null ? `<span class="note">内訳が未入力</span>` : `内訳 ${yen(r.snap)}`) + ` <button type="button" class="sub" data-snap="${r.acc.no}">月末の内訳</button>` : `<input type="text" inputmode="numeric" class="amt" style="width:110px;text-align:right" data-act="${i}" value="${r.init !== undefined ? r.init : ""}" aria-label="実際の残高"> <button type="button" class="sub" data-same="${i}" title="実際の残高が、帳簿の残高と同じとき">一致</button>`}</td>
         <td class="amt" data-diff="${i}"></td><td class="note" data-plan="${i}"></td></tr>`).join("")}
       </tbody></table></div>
       <p class="note" id="ad-msg"></p>

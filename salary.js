@@ -1,12 +1,12 @@
 // 給与入力（手順I11b）：給与明細と同じ並びで入力し、複合仕訳を1枚作る（kind="salary"）
-import { renderGensen } from "./gensen.js?v=0.2I68";
-import { salarySheetHtml, printPages } from "./salprint.js?v=0.2I68";
-import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I68";
-import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I68";
-import { renderTax } from "./residenttax.js?v=0.2I68";
-import { renderClean } from "./salaryclean.js?v=0.2I68";
-import { renderSalarySim } from "./salarysim.js?v=0.2I68";
-import { shiftBusiness } from "./holidays.js?v=0.2I68";
+import { renderGensen } from "./gensen.js?v=0.2I69";
+import { salarySheetHtml, printPages } from "./salprint.js?v=0.2I69";
+import { state, col, db, fetchMonthVouchers, loadAllVouchers, loadVouchers, isClosed } from "./state.js?v=0.2I69";
+import { $, esc, yen, ymd, monthOf, showError } from "./util.js?v=0.2I69";
+import { renderTax } from "./residenttax.js?v=0.2I69";
+import { renderClean } from "./salaryclean.js?v=0.2I69";
+import { renderSalarySim } from "./salarysim.js?v=0.2I69";
+import { shiftBusiness } from "./holidays.js?v=0.2I69";
 import { doc, getDoc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);

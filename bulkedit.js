@@ -1,10 +1,10 @@
 // 元帳・検索の結果から、選んだ仕訳を「まとめて編集」する
-import { state, col, db, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I68";
-import { $, esc, hk, yen, accChip, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I68";
-import { createCombo } from "./combo.js?v=0.2I68";
-import { downloadFullBackup } from "./backup.js?v=0.2I68";
-import { applyEdits } from "./bulkcore.js?v=0.2I68";
-import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I68";
+import { state, col, db, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I69";
+import { $, esc, hk, yen, accChip, monthOf, openModal, closeModal, showError } from "./util.js?v=0.2I69";
+import { createCombo } from "./combo.js?v=0.2I69";
+import { downloadFullBackup } from "./backup.js?v=0.2I69";
+import { applyEdits } from "./bulkcore.js?v=0.2I69";
+import { isBizExpense, newShoNo } from "./shoken.js?v=0.2I69";
 import { doc, writeBatch, serverTimestamp, deleteField } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const isBlank = (a) => a.name.startsWith("（") || a.name === "ー";

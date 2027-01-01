@@ -1,33 +1,34 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { listFor, activeFor, subName, taxFor } from "./subcore.js?v=0.2I68";
-import { addSub } from "./subaccounts.js?v=0.2I68";
-import { loadAssets, state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I68";
-import { downloadFullBackup } from "./backup.js?v=0.2I68";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I68";
-import { printSelectedOnly } from "./print.js?v=0.2I68";
-import { openBulkEdit } from "./bulkedit.js?v=0.2I68";
-import { renderSideBal } from "./sidebal.js?v=0.2I68";
-import { renderSideBud } from "./sidebud.js?v=0.2I68";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I68";
-import { savePatterns } from "./patsettings.js?v=0.2I68";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I68";
-import { sameAsLast } from "./inputhist.js?v=0.2I68";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I68";
+import { subBalances, ASK_NOS } from "./subbal.js?v=0.2I69";
+import { listFor, activeFor, subName, taxFor } from "./subcore.js?v=0.2I69";
+import { addSub } from "./subaccounts.js?v=0.2I69";
+import { loadAssets, state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I69";
+import { downloadFullBackup } from "./backup.js?v=0.2I69";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I69";
+import { printSelectedOnly } from "./print.js?v=0.2I69";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I69";
+import { renderSideBal } from "./sidebal.js?v=0.2I69";
+import { renderSideBud } from "./sidebud.js?v=0.2I69";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I69";
+import { savePatterns } from "./patsettings.js?v=0.2I69";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I69";
+import { sameAsLast } from "./inputhist.js?v=0.2I69";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I69";
 export const SAME_REASONS = [["alloc", "家事按分（生活で払った費用の事業分を、経費にする）"], ["allocback", "按分のやり直し・戻し"], ["bizlife", "事業と生活の付け替え"], ["asset", "固定資産の事業への用途変更"], ["taxoff", "税の充当（還付金・過誤納金を納付に充てる）"], ["taxrate", "税率の付け替え（8%・10%の訂正）"], ["cancel", "返品・値引き・取消"], ["party", "分野・取引先の付け替え"], ["yearend", "期末の調整（事業割合の改定など）"], ["other", "その他（自分で理由を書く。書かなくても登録できます）"]];
-import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I68";
-import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I68";
-import { renderRecBanner } from "./recurring.js?v=0.2I68";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I68";
-import { askClosedConfirm } from "./monthend.js?v=0.2I68";
-import { isClosed } from "./state.js?v=0.2I68";
+import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I69";
+import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I69";
+import { renderRecBanner } from "./recurring.js?v=0.2I69";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I69";
+import { askClosedConfirm } from "./monthend.js?v=0.2I69";
+import { isClosed } from "./state.js?v=0.2I69";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I68";
-import { candidates, relevantNos } from "./settle.js?v=0.2I68";
-import { createCombo } from "./combo.js?v=0.2I68";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I68";
+  from "./util.js?v=0.2I69";
+import { candidates, relevantNos } from "./settle.js?v=0.2I69";
+import { createCombo } from "./combo.js?v=0.2I69";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I69";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I68";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I69";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
@@ -337,10 +338,18 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
   let sv = { debit: null, credit: null }; // { accId, id, name }
   const comboOf = (side) => (side === "debit" ? debit : credit);
   const simpleSubOf = (side) => { const x = sv[side]; return x && x.accId === comboOf(side).getValue().id ? { id: x.id, name: x.name } : null; };
+  let subLoading = false;
+  function subRemain(a) {
+    if (!["asset", "liability"].includes(a.kind) || a.no === 21 || a.no === 24) return null;
+    if (!state.allVouchers) { if (!subLoading) { subLoading = true; loadAllVouchers().then(() => updateSub()).catch(() => {}).finally(() => { subLoading = false; }); } return null; }
+    const d = dateEl.value || "9999-12-31";
+    return subBalances(state.allVouchers, a, (parseInt(d.slice(0, 4), 10) - 2000) * 12 + parseInt(d.slice(5, 7), 10) - 1, undefined, undefined, voucher && voucher.id);
+  }
   function subOptions(a, cur) {
     const list = activeFor(a.no);
     if (cur && !list.some((s) => s.id === cur.id)) { const s = listFor(a.no).find((x) => x.id === cur.id); list.push(s || { id: cur.id, name: cur.name }); }
-    return `<option value="">（補助なし）</option>` + list.map((s) => `<option value="${esc(s.id)}"${cur && cur.id === s.id ? " selected" : ""}>${esc(s.name)}</option>`).join("") + `<option value="+">＋ 新しく追加…</option>`;
+    const bal = subRemain(a); // 貸借の科目は、いまの残高も出す
+    return `<option value="">（補助なし）</option>` + list.map((s) => `<option value="${esc(s.id)}"${cur && cur.id === s.id ? " selected" : ""}>${esc(s.name)}${bal && bal[s.name] ? `（残 ${yen(bal[s.name])}）` : ""}</option>`).join("") + `<option value="+">＋ 新しく追加…</option>`;
   }
   // 選んだ値を done(sub, 税率) で返す。「新しく追加」は名前を聞いて一覧に足す
   async function pickSub(accId, value, done) {
@@ -1048,6 +1057,10 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     // ポイントは、種類（補助科目）がないと貸借内訳が自動で増減しないので、確かめる
     if (lines.some((l) => (state.accountsById[l.accId] || {}).no === 24 && !l.sub)
       && !window.confirm("ポイントの種類（補助科目）が指定されていません。\nこのままだと、貸借内訳は自動で増減しません。\n\nこのまま登録しますか？")) return;
+    {
+      const miss = [...new Set(lines.filter((l) => !l.sub && ASK_NOS.includes((state.accountsById[l.accId] || {}).no)).map((l) => { const a = state.accountsById[l.accId]; return `${a.no} ${a.name}`; }))];
+      if (miss.length && !window.confirm(`${miss.join("・")}の補助科目が指定されていません。\n内訳では「指定なし」になります。\n\nこのまま登録しますか？`)) return;
+    }
     // 同じ科目が借方と貸方の両方にあるとき：警告して、登録理由を選ぶ
     let sameRes = null;
     {

@@ -1,15 +1,16 @@
 // 貸借内訳（9章・I8a）：科目の残高と、内訳（取引先ごと・固定資産ごと）の合計を照合する
-import { subName, prefillPoints, pointDeltas } from "./subcore.js?v=0.2I68";
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I68";
-import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I68";
+import { itemName, openingName, subBalances, allocOf, openAssign, openAllocate, openActual, ACT_NOS } from "./subbal.js?v=0.2I69";
+import { subName, prefillPoints, pointDeltas } from "./subcore.js?v=0.2I69";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I69";
+import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I69";
 import { setDoc, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { bsAt } from "./statements.js?v=0.2I68";
-import { openReassign } from "./settle.js?v=0.2I68";
-import { prefillRows, ticketById, ticketDeltas } from "./tickets.js?v=0.2I68";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I68";
-import { accruedRows, activeLoans, balanceAfter, endMonth } from "./loancore.js?v=0.2I68";
-import { loadLoans } from "./payments.js?v=0.2I68";
-import { reloadBnpl } from "./bnpl.js?v=0.2I68";
+import { bsAt } from "./statements.js?v=0.2I69";
+import { openReassign } from "./settle.js?v=0.2I69";
+import { prefillRows, ticketById, ticketDeltas } from "./tickets.js?v=0.2I69";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I69";
+import { accruedRows, activeLoans, balanceAfter, endMonth } from "./loancore.js?v=0.2I69";
+import { loadLoans } from "./payments.js?v=0.2I69";
+import { reloadBnpl } from "./bnpl.js?v=0.2I69";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const labelOf = (idx) => `${2000 + Math.floor(idx / 12)}年${(idx % 12) + 1}月`;
@@ -21,9 +22,7 @@ export const PARTY_NOS = [20, 22, 40, 41, 45];
 // 月末に内訳を手入力する科目（商品券・ポイント・その他銀行・金融資産）
 export const SNAP_DEFS = [
   { key: "s21", nos: [21], title: (a) => `${a[0].no} ${a[0].name}`, sub: "券の種類ごと・月末に入力", unit: "枚", labelName: "券の名前" },
-  { key: "s24", nos: [24], title: (a) => `${a[0].no} ${a[0].name}`, sub: "ポイントの種類ごと・月末に入力", labelName: "ポイントの種類" },
-  { key: "s18", nos: [18], title: (a) => `${a[0].no} ${a[0].name}`, sub: "銀行ごと・月末に入力", labelName: "銀行" },
-  { key: "sfin", nos: [26, 27, 28, 29, 30], title: (a) => `${a.map((x) => x.no).join("・")} 金融資産`, sub: "口座区分×資産の種類・任意", labelName: "口座・資産の種類", optional: true }
+  { key: "s24", nos: [24], title: (a) => `${a[0].no} ${a[0].name}`, sub: "ポイントの種類ごと・月末に入力", labelName: "ポイントの種類" }
 ];
 // 商品券など枚数のある内訳は「1枚の金額 × 枚数」。古い入力（金額欄に1枚の金額を入れていたもの）も、その形に直して読む
 export function normSnap(o, d) {
@@ -35,25 +34,6 @@ export function normSnap(o, d) {
 const keyOfIdx = (i) => String(Math.floor(i / 12)).padStart(2, "0") + "." + ((i % 12) + 1);
 
 const accByNo = (accountsById, no) => Object.values(accountsById).find((a) => a.no === no);
-
-// 仮払金：取引先ごとに、補助科目のない戻り（回収）は、残っている補助科目の分から差し引く
-function advanceRows(by, nameOf) {
-  const per = {};
-  Object.keys(by).forEach((k) => { const [p, s] = k.split("\u0001"); (per[p] || (per[p] = {}))[s] = by[k]; });
-  const out = [];
-  Object.keys(per).forEach((p) => {
-    const m = per[p], total = Object.values(m).reduce((s, x) => s + x, 0);
-    if (total === 0) return;
-    let free = m[""] || 0;
-    Object.keys(m).filter((s) => s).forEach((s) => {
-      let amt = m[s];
-      if (free < 0 && amt > 0) { const use = Math.min(amt, -free); amt -= use; free += use; }
-      if (amt) out.push({ label: p ? `${s}｜${nameOf(p)}` : s, amt });
-    });
-    if (free && p) out.push({ label: nameOf(p), amt: free });
-  });
-  return out;
-}
 
 // X月末時点の照合結果を作る。戻り値 { groups, bs, allOk }
 export function computeBreakdown(list, accountsById, assets, X, parties, openings = state.openings || [], baseMonth = state.baseMonth || null, snaps = state.snapshots || []) {
@@ -74,19 +54,14 @@ export function computeBreakdown(list, accountsById, assets, X, parties, opening
       if (mi > X || (baseIdx !== null && mi <= baseIdx)) return; // 基準月以前の履歴は数えない
       (v.lines || []).forEach((l) => {
         if (l.accId !== a.id) return;
-        let k = no === 41 && v.payVia ? "via:" + v.payVia : v.partyId || ""; // 後払いの未払費用は、後払い会社ごとにまとめる
-        if (no === 22) k += "\u0001" + subName(l, a, v.month); // 仮払金は「何の仮払か」でも分ける
-        else if (no !== 20) { const sn = subName(l, a, v.month); if (sn) k = "sub:" + sn; } // 未払費用・借入金などは、補助科目があれば補助科目で分ける
+        const k = itemName(l, a, v, parties); // 補助科目ごと（指定なしは ""）
         by[k] = (by[k] || 0) + (l.side === "debit" ? 1 : -1) * sign * (l.amount || 0);
       });
     });
-    const ops = openings.filter((o) => o.key === "p" + no && o.partyId);
+    const ops = openings.filter((o) => o.key === "p" + no && (o.partyId || o.sub));
     const opTotal = ops.reduce((s, o) => s + (o.amount || 0), 0);
-    ops.forEach((o) => { const k = no === 22 ? o.partyId + "\u0001" : o.partyId; by[k] = (by[k] || 0) + (o.amount || 0); });
-    const nameOf = (id) => id.startsWith("sub:") ? id.slice(4) : id.startsWith("via:") ? (((state.bnpl || []).find((b) => b.id === id.slice(4)) || {}).name || "（後払い）") : ((parties || state.parties || []).find((p) => p.id === id) || {}).name || "（削除された取引先）";
-    const merged = {}; // 補助科目と取引先が同じ名前なら、1行にまとめる
-    Object.keys(by).forEach((k) => { if (k && no !== 22) merged[nameOf(k)] = (merged[nameOf(k)] || 0) + by[k]; });
-    let rows = no === 22 ? advanceRows(by, nameOf) : Object.keys(merged).filter((n) => merged[n] !== 0).map((n) => ({ label: n, amt: merged[n] }));
+    ops.forEach((o) => { const k = openingName(o, no, parties); by[k] = (by[k] || 0) + (o.amount || 0); });
+    let rows = Object.keys(by).filter((n) => by[n] !== 0).map((n) => ({ label: n || "（指定なし）", amt: by[n], none: !n }));
     rows.sort((p, r) => Math.abs(r.amt) - Math.abs(p.amt));
     // 未払費用・買掛金は、支払いタブと同じ内容（払う先・内容・払う予定の日）で出す。借入金は、支払いタブで登録した借入先ごと
     // （基準月を決めて内訳を入れ直している間は、これまでどおり基準月からの内訳を出す）
@@ -101,7 +76,7 @@ export function computeBreakdown(list, accountsById, assets, X, parties, opening
     const bal = bs.bal[a.id] || 0;
     const noParty = bal - total; // 取引先に振り分けられていない分
     const baseBal = bsBase ? (bsBase.bal[a.id] || 0) : null;
-    groups.push({ key: "p" + no, opTotal, baseBal, title: `${a.no} ${a.name}`, sub: a.kind === "asset" ? "取引先ごと" : "支払先ごと", accIds: [a.id], rows, noParty, total, bal, diff: bal - total, ok: bal === total, link: a.id });
+    groups.push({ key: "p" + no, opTotal, baseBal, assign: rows.some((r) => r.none) ? no : 0, fromIdx: baseIdx === null ? -1e9 : baseIdx, title: `${a.no} ${a.name}`, sub: no === 45 && (state.loans || []).length ? "借入先ごと" : "補助科目ごと", accIds: [a.id], rows, noParty, total, bal, diff: bal - total, ok: bal === total, link: a.id });
   });
 
   // 固定資産：登録した資産ごとの残額（取得額 − 償却済み）
@@ -162,19 +137,21 @@ export function computeBreakdown(list, accountsById, assets, X, parties, opening
     if (!a || a.hidden) return;
     const bal = bs.bal[a.id] || 0;
     if (!bal) return;
-    const sign = a.kind === "asset" ? 1 : -1, by = {};
-    list.forEach((v) => {
-      if (idxOf(v.month) > X) return;
-      (v.lines || []).forEach((l) => {
-        if (l.accId !== a.id) return;
-        const n = subName(l, a, v.month) || ((parties || state.parties || []).find((p) => p.id === v.partyId) || {}).name || "（指定なし）";
-        by[n] = (by[n] || 0) + (l.side === "debit" ? 1 : -1) * sign * (l.amount || 0);
-      });
-    });
-    const rows = Object.keys(by).filter((n) => by[n]).map((n) => ({ label: n, amt: by[n] }));
-    const named = rows.reduce((s, r) => s + r.amt, 0);
-    if (bal !== named) rows.push({ label: "（指定なし）", amt: bal - named });
-    groups.push({ key: "sub" + no, noact: true, title: `${a.no} ${a.name}`, sub: "補助科目ごと", accIds: [a.id], rows, noParty: 0, total: bal, bal, diff: 0, ok: true, opTotal: 0 });
+    const by = subBalances(list, a, X, openings, parties);
+    const rows = Object.keys(by).filter((n) => by[n]).map((n) => ({ label: n || "（指定なし）", amt: by[n], none: !n }));
+    groups.push({ key: "sub" + no, noact: true, assign: rows.some((r) => r.none) ? no : 0, fromIdx: -1e9, title: `${a.no} ${a.name}`, sub: "補助科目ごと", accIds: [a.id], rows, noParty: 0, total: bal, bal, diff: 0, ok: true, opTotal: 0 });
+  });
+  // その他銀行・金融資産：科目ごとに、補助科目の残高。割り当てをしていない分は「指定なし」
+  ACT_NOS.forEach((no) => {
+    const a = accByNo(accountsById, no);
+    if (!a || a.hidden) return;
+    const bal = bs.bal[a.id] || 0, alloc = allocOf(no, openings).length > 0;
+    const by = subBalances(list, a, X, openings, parties);
+    const rows = Object.keys(by).filter((n) => by[n]).map((n) => ({ label: n || "（指定なし）", amt: by[n], none: !n }));
+    if (!bal && !rows.length && !alloc) return;
+    const total = rows.reduce((s, r) => s + r.amt, 0), rest = by[""] || 0;
+    const skip = !alloc && no !== 18 && rows.every((r) => r.none); // 金融資産の内訳は、使い始めるまでは任意
+    groups.push({ key: "a" + no, act: no, alloc, skip, title: `${a.no} ${a.name}`, sub: "補助科目ごと", accIds: [a.id], rows, noParty: 0, total, bal, diff: rest, ok: skip || (bal === total && !rest), opTotal: 0 });
   });
   const allOk = groups.every((g) => g.ok) && bs.gap === 0;
   return { groups, bs, allOk, ngCount: groups.filter((g) => !g.ok).length, before: false, baseIdx };
@@ -229,7 +206,7 @@ function draw(list) {
     const noOf = (id) => (state.accountsById[id] || {}).no || "";
     const dash = (n) => (n ? yen(n) : `<span class="muted">－</span>`);
     const rows = g.rows.map((x) => g.fixed ? `<tr><td>${x.accId ? noOf(x.accId) + "　" : ""}${esc(x.label)}</td><td class="r num">${num(x.cost)}</td><td class="r num">${dash(x.dep)}</td><td class="r num">${dash(x.cur)}</td><td class="r num">${num(x.amt)}</td></tr>` : g.unit ? `<tr><td>${esc(x.label)}</td><td class="r num">${num(x.price)}</td><td class="r num">${x.qty}${esc(g.unit)}</td><td class="r num">${num(x.amt)}</td></tr>` : `<tr><td>${esc(x.label)}</td><td class="r num">${num(x.amt)}</td><td class="muted">${esc(x.note || "")}</td></tr>`).join("") +
-      (g.noParty ? `<tr class="bk-warnrow"><td>（取引先なし）</td><td class="r num">${num(g.noParty)}</td><td>取引先を付けると照合に入ります</td></tr>` : "") +
+      (g.noParty ? `<tr class="bk-warnrow"><td>（指定なし）</td><td class="r num">${num(g.noParty)}</td><td>基準月末の内訳が足りない分です</td></tr>` : "") +
       (g.snap && !g.empty && g.diff ? (g.unit ? `<tr class="bk-warnrow"><td>（内訳が足りない分）</td><td></td><td></td><td class="r num">${num(g.diff)}</td></tr>` : `<tr class="bk-warnrow"><td>（内訳が足りない分）</td><td class="r num">${num(g.diff)}</td><td>科目の残高との差です</td></tr>`) : "") +
       (g.fixed && g.diff ? `<tr class="bk-warnrow"><td colspan="4">（資産の登録なし）設定の「月割り償却」に登録されていない分です</td><td class="r num">${num(g.diff)}</td></tr>` : "") +
       (!g.rows.length && !g.noParty && !(g.fixed && g.diff) && !(g.snap && g.diff) ? `<tr><td colspan="${cols}" class="muted">内訳はありません</td></tr>` : "") +
@@ -237,7 +214,7 @@ function draw(list) {
       (g.fixed ? `<tr class="tot"><td>内訳の合計</td><td class="r num">${num(g.rows.reduce((s, x) => s + x.cost, 0))}</td><td class="r num">${num(g.rows.reduce((s, x) => s + x.dep, 0))}</td><td class="r num">${num(g.rows.reduce((s, x) => s + x.cur, 0))}</td><td class="r num">${num(g.total)}</td></tr>` : g.unit ? `<tr class="tot"><td>内訳の合計</td><td></td><td class="r num">${g.qtyTotal || 0}${esc(g.unit)}</td><td class="r num">${num(g.total)}</td></tr>` : `<tr class="tot"><td>内訳の合計</td><td class="r num">${num(g.total)}</td><td></td></tr>`);
     return `<section class="bkgrp${open ? "" : " bkclosed"}" data-key="${g.key}">
       <button type="button" class="bkhead"><span><span class="bkarrow">▸</span> ${esc(g.title)} <span class="note">（${esc(g.sub)}）</span></span><span class="${g.ok ? "bk-ok" : "bk-ng"}">${g.ok ? "✓" : "⚠"}　${yen(g.bal)}</span></button>
-      <div class="bkbody"><div class="bkact">${g.noact ? "" : ""}${g.noact ? "" : /^p\d+$/.test(g.key) ? `<button type="button" class="sub bkre" data-no="${g.key.slice(1)}">取引先を付け替える</button> ` : ""}${g.snap ? `<button type="button" class="sub bksn" data-key="${g.key}">この月の内訳を入力${g.empty ? "" : "（入力済み）"}</button>` : `<button type="button" class="sub bkop" data-key="${g.key}">基準月末の内訳を登録${g.opTotal ? "（登録済み " + yen(g.opTotal) + "）" : ""}</button>`}</div><table class="tbl tb st">${g.fixed ? `<colgroup><col style="width:36%"><col style="width:16%"><col style="width:16%"><col style="width:16%"><col style="width:16%"></colgroup><thead><tr><th>品名</th><th class="r">取得額</th><th class="r">償却済み</th><th class="r">この月の償却</th><th class="r">残り</th></tr></thead>` : g.unit ? `<colgroup><col style="width:40%"><col style="width:20%"><col style="width:16%"><col style="width:24%"></colgroup><thead><tr><th>${esc(g.labelName)}</th><th class="r">1${esc(g.unit)}の金額</th><th class="r">${esc(g.unit)}数</th><th class="r">金額（小計）</th></tr></thead>` : `<colgroup><col style="width:34%"><col style="width:22%"><col style="width:44%"></colgroup><thead><tr><th>${g.fixed ? "品名" : g.snap ? esc(g.labelName) : "取引先"}</th><th class="r">金額</th><th>備考</th></tr></thead>`}<tbody>${rows}</tbody></table></div></section>`;
+      <div class="bkbody"><div class="bkact">${g.assign ? `<button type="button" class="sub bkas" data-key="${g.key}">指定なしに補助科目を割り当てる</button> ` : ""}${g.act ? `<button type="button" class="sub bkal" data-no="${g.act}">残高を割り当てる${g.alloc ? "（やり直し）" : ""}</button> ${g.alloc ? `<button type="button" class="primary bkac" data-no="${g.act}">月末の実際の残高を入れる</button>` : ""}` : ""}${g.key === "p20" ? `<button type="button" class="sub bkre" data-no="20">取引先を付け替える</button> ` : ""}${g.noact || g.act ? "" : g.snap ? `<button type="button" class="sub bksn" data-key="${g.key}">この月の内訳を入力${g.empty ? "" : "（入力済み）"}</button>` : `<button type="button" class="sub bkop" data-key="${g.key}">基準月末の内訳を登録${g.opTotal ? "（登録済み " + yen(g.opTotal) + "）" : ""}</button>`}</div><table class="tbl tb st">${g.fixed ? `<colgroup><col style="width:36%"><col style="width:16%"><col style="width:16%"><col style="width:16%"><col style="width:16%"></colgroup><thead><tr><th>品名</th><th class="r">取得額</th><th class="r">償却済み</th><th class="r">この月の償却</th><th class="r">残り</th></tr></thead>` : g.unit ? `<colgroup><col style="width:40%"><col style="width:20%"><col style="width:16%"><col style="width:24%"></colgroup><thead><tr><th>${esc(g.labelName)}</th><th class="r">1${esc(g.unit)}の金額</th><th class="r">${esc(g.unit)}数</th><th class="r">金額（小計）</th></tr></thead>` : `<colgroup><col style="width:34%"><col style="width:22%"><col style="width:44%"></colgroup><thead><tr><th>${g.fixed ? "品名" : g.snap ? esc(g.labelName) : "取引先"}</th><th class="r">金額</th><th>備考</th></tr></thead>`}<tbody>${rows}</tbody></table></div></section>`;
   }).join("");
 
   const gapBadge = `<span class="${r.bs.gap === 0 ? "okbadge" : "warnbadge"}">貸借一致 ${r.bs.gap === 0 ? "✓" : "✗ 差額 " + yen(r.bs.gap)}</span> <span class="${r.groups.every((g) => g.ok) ? "okbadge" : "warnbadge"}">内訳照合 ${r.groups.every((g) => g.ok) ? "✓" : "⚠ " + r.ngCount + "件"}</span>`;
@@ -275,7 +252,7 @@ function draw(list) {
     const L = [["科目", "内訳", "金額"].map(q).join(",")];
     r.groups.forEach((g) => {
       g.rows.forEach((x) => L.push([q(g.title), q(x.label + (g.unit ? `（${x.price}円×${x.qty}${g.unit}）` : "")), x.amt].join(",")));
-      if (g.noParty) L.push([q(g.title), q("（取引先なし）"), g.noParty].join(","));
+      if (g.noParty) L.push([q(g.title), q("（指定なし）"), g.noParty].join(","));
       L.push([q(g.title), q("科目の残高"), g.bal].join(","), [q(g.title), q("内訳の合計"), g.total].join(","));
     });
     const blob = new Blob(["﻿" + L.join("\r\n")], { type: "text/csv;charset=utf-8" });
@@ -285,6 +262,13 @@ function draw(list) {
     document.body.appendChild(a); a.click(); a.remove();
   });
   $("view").onclick = (e) => {
+    const again = async (reload) => { draw(reload ? await loadAllVouchers() : (state.allVouchers || await loadAllVouchers())); };
+    const as = e.target.closest(".bkas");
+    if (as) { const g = r.groups.find((x) => x.key === as.dataset.key); openAssign(accByNo(state.accountsById, g.assign), list, X, g.fromIdx, again); return; }
+    const al = e.target.closest(".bkal");
+    if (al) { openAllocate(accByNo(state.accountsById, +al.dataset.no), list, X, again); return; }
+    const ac = e.target.closest(".bkac");
+    if (ac) { openActual(accByNo(state.accountsById, +ac.dataset.no), list, X, again); return; }
     const sb = e.target.closest(".bksn");
     if (sb) { openSnapshot(r.groups.find((x) => x.key === sb.dataset.key), () => draw(list)); return; }
     const ob = e.target.closest(".bkop");
@@ -308,7 +292,7 @@ function openOpening(g, redraw) {
   const mine = (state.openings || []).filter((o) => o.key === g.key);
   const parties = [...(state.parties || [])].sort((p, r) => String(p.kana || p.name).localeCompare(String(r.kana || r.name), "ja"));
   const opt = (sel) => `<option value="">（選ぶ）</option>` + parties.map((p) => `<option value="${esc(p.id)}"${p.id === sel ? " selected" : ""}>${esc(p.name)}</option>`).join("");
-  const rowHtml = (o) => `<tr data-tid="${esc(o.ticketId || "")}">
+  const rowHtml = (o) => `<tr data-sub="${esc(o.sub ? JSON.stringify(o.sub) : "")}">
       <td>${g.fixed ? `<input type="text" class="op-label" value="${esc(o.label || "")}" placeholder="品名など">` : `<select class="op-party">${opt(o.partyId)}</select>`}</td>
       <td><input type="text" inputmode="numeric" class="op-amt" value="${o.amount ? esc(String(o.amount)) : ""}" placeholder="金額"></td>
       <td><button type="button" class="sub op-del" aria-label="この行を消す">×</button></td></tr>`;
@@ -323,7 +307,7 @@ function openOpening(g, redraw) {
     <div class="actions"><button type="button" class="sub" id="op-cancel">閉じる</button><button type="button" class="primary" id="op-save">保存</button></div></div>`);
   const body = $("op-rows");
   const num = (t) => parseInt(String(t || "").replace(/[,，\s]/g, "").replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0)), 10) || 0;
-  const read = () => [...body.querySelectorAll("tr")].map((tr) => ({ key: g.key, partyId: (tr.querySelector(".op-party") || {}).value || "", label: ((tr.querySelector(".op-label") || {}).value || "").trim(), amount: num(tr.querySelector(".op-amt").value) }));
+  const read = () => [...body.querySelectorAll("tr")].map((tr) => ({ key: g.key, partyId: (tr.querySelector(".op-party") || {}).value || "", label: ((tr.querySelector(".op-label") || {}).value || "").trim(), amount: num(tr.querySelector(".op-amt").value), ...(tr.dataset.sub ? { sub: JSON.parse(tr.dataset.sub) } : {}) }));
   const sum = () => { const t = read().reduce((s, o) => s + o.amount, 0); $("op-sum").textContent = yen(t); $("op-rest").textContent = yen(base - t); };
   sum();
   $("modal").oninput = sum; $("modal").onchange = sum;

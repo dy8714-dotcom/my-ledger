@@ -1,21 +1,22 @@
 // 月末（手順I3）：金融資産の評価替え
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I68";
-import { pendingDrafts } from "./assets.js?v=0.2I68";
-import { monthStatus } from "./recurring.js?v=0.2I68";
-import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I68";
-import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I68";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I69";
+import { pendingDrafts } from "./assets.js?v=0.2I69";
+import { monthStatus } from "./recurring.js?v=0.2I69";
+import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I69";
+import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I69";
 import { doc, getDocs, writeBatch, setDoc, deleteField, serverTimestamp, arrayUnion } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { presetSalary } from "./salary.js?v=0.2I68";
-import { isPre, warnOn, setWarn, evalFound, preBannerHtml } from "./preimport.js?v=0.2I68";
-import { schedule, listBnpl, reloadBnpl } from "./bnpl.js?v=0.2I68";
-import { prepaidList } from "./settle.js?v=0.2I68";
-import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I68";
-import { loadLoans, openPayments } from "./payments.js?v=0.2I68";
-import { pendingForMonth } from "./paycore.js?v=0.2I68";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I68";
-import { renderCheck } from "./check.js?v=0.2I68";
-import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I68";
-import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I68";
+import { presetSalary } from "./salary.js?v=0.2I69";
+import { isPre, warnOn, setWarn, evalFound, preBannerHtml } from "./preimport.js?v=0.2I69";
+import { schedule, listBnpl, reloadBnpl } from "./bnpl.js?v=0.2I69";
+import { prepaidList } from "./settle.js?v=0.2I69";
+import { allocOf } from "./subbal.js?v=0.2I69";
+import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I69";
+import { loadLoans, openPayments } from "./payments.js?v=0.2I69";
+import { pendingForMonth } from "./paycore.js?v=0.2I69";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I69";
+import { renderCheck } from "./check.js?v=0.2I69";
+import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I69";
+import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I69";
 
 const EVAL_NOS = [26, 27, 28, 29, 30]; // 評価替えの対象（金融資産）
 // 評価益・評価損の科目：仮想通貨＝80/81、そのほか（株）＝82/83
@@ -26,7 +27,7 @@ const lastDayOf = (m) => {
   const [y, mm] = m.split(".").map((x) => parseInt(x, 10));
   return `${2000 + y}-${String(mm).padStart(2, "0")}-${String(new Date(2000 + y, mm, 0).getDate()).padStart(2, "0")}`;
 };
-const evalId = (accId, month) => `eval_${accId}_${month.replace(".", "_")}`;
+export const evalId = (accId, month) => `eval_${accId}_${month.replace(".", "_")}`;
 
 // 指定した日までの、その科目の帳簿残高（資産なので借方−貸方）。除く仕訳（その月の評価替え）は含めない
 export function balanceAt(vouchers, accId, date, excludeId) {
@@ -97,7 +98,7 @@ async function renderEval(view) {
   try { all = await loadAllVouchers(); vals = await loadValuations(); }
   catch (err) { view.innerHTML = ""; showError("読み込みに失敗しました：" + (err.code || err.message)); return; }
   const live = new Map(all.map((v) => [v.id, v]));
-  const accs = EVAL_NOS.map(accByNo).filter((a) => a && !a.hidden);
+  const accs = EVAL_NOS.map(accByNo).filter((a) => a && !a.hidden && !allocOf(a.no).length); // 内訳を分けた科目は、貸借内訳で行う
   const rows = accs.map((acc) => {
     const ex = evalId(acc.id, month);
     const rec = vals.find((x) => x.id === `${acc.id}_${me.date}`);
@@ -113,6 +114,7 @@ async function renderEval(view) {
     </div>
     <section class="panel">
       <h3><span class="bar"></span>金融資産の評価替え</h3>
+      ${EVAL_NOS.some((n) => allocOf(n).length) ? `<p class="note">補助科目に分けた科目は、「貸借内訳」の「月末の実際の残高を入れる」で行います。</p>` : ""}
       <p class="note">証券会社・取引所のアプリで見た評価額（時価）を入れます。帳簿の残高との差額を、評価益・評価損の仕訳にします。</p>
       <div class="toolbar">
         <label class="note" for="me-date">評価の日付</label>
@@ -182,7 +184,7 @@ export async function postEval(todo, month, date, isEnd, live) {
   for (const r of todo) {
     let voucherId = null;
     if (isEnd) {
-      const p = planEval(r, month, date);
+      const p = r.lines !== undefined ? { diff: r.value - r.book, voucher: r.lines ? { lines: r.lines } : null } : planEval(r, month, date);
       const ref = doc(col("vouchers"), r.exId);
       if (p.voucher) {
         let seq;

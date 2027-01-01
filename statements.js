@@ -1,11 +1,11 @@
 // B/S（貸借対照表）と P/L（損益計算書）。月ごとに、前月・昨年の同じ月・好きな月と比べられる
-import { subName, listFor, FOOD_NOS } from "./subcore.js?v=0.2I68";
-import { computeBreakdown } from "./breakdown.js?v=0.2I68";
-import { loadLoans } from "./payments.js?v=0.2I68";
-import { state, loadAllVouchers } from "./state.js?v=0.2I68";
-import { $, esc, yen, accChip, shiftMonth, showError } from "./util.js?v=0.2I68";
-import { computeTrial, equityParts } from "./trial.js?v=0.2I68";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I68";
+import { subName, listFor, FOOD_NOS } from "./subcore.js?v=0.2I69";
+import { computeBreakdown } from "./breakdown.js?v=0.2I69";
+import { loadLoans } from "./payments.js?v=0.2I69";
+import { state, loadAllVouchers } from "./state.js?v=0.2I69";
+import { $, esc, yen, accChip, shiftMonth, showError } from "./util.js?v=0.2I69";
+import { computeTrial, equityParts } from "./trial.js?v=0.2I69";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I69";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 export const keyOf = (idx) => String(Math.floor(idx / 12)).padStart(2, "0") + "." + ((idx % 12) + 1);
@@ -248,7 +248,7 @@ const bsOpen = new Set();
 function bsItems(list, X, bal) {
   const out = {};
   computeBreakdown(list, state.accountsById, state.assets, X, state.parties).groups.forEach((g) => {
-    if (g.key === "sfin" || (g.accIds.length > 1 && !g.fixed)) return;
+    if (g.accIds.length > 1 && !g.fixed) return;
     g.rows.forEach((r) => {
       const id = g.fixed ? r.accId : g.accIds[0];
       if (!id || !r.amt) return;
