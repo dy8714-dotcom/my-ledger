@@ -1,9 +1,11 @@
 // B/S（貸借対照表）と P/L（損益計算書）。月ごとに、前月・昨年の同じ月・好きな月と比べられる
-import { subName, listFor, FOOD_NOS } from "./subcore.js?v=0.2I66";
-import { state, loadAllVouchers } from "./state.js?v=0.2I66";
-import { $, esc, yen, accChip, shiftMonth, showError } from "./util.js?v=0.2I66";
-import { computeTrial, equityParts } from "./trial.js?v=0.2I66";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I66";
+import { subName, listFor, FOOD_NOS } from "./subcore.js?v=0.2I68";
+import { computeBreakdown } from "./breakdown.js?v=0.2I68";
+import { loadLoans } from "./payments.js?v=0.2I68";
+import { state, loadAllVouchers } from "./state.js?v=0.2I68";
+import { $, esc, yen, accChip, shiftMonth, showError } from "./util.js?v=0.2I68";
+import { computeTrial, equityParts } from "./trial.js?v=0.2I68";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I68";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 export const keyOf = (idx) => String(Math.floor(idx / 12)).padStart(2, "0") + "." + ((idx % 12) + 1);
@@ -236,7 +238,29 @@ async function load(tab) {
 // ===== B/S =====
 export async function renderBS() {
   const list = await load("bs");
-  if (list) drawBS(list);
+  if (!list) return;
+  try { await loadLoans(); } catch (err) { console.error("[B/S] 借入の読み込み", err); }
+  if (state.tab === "bs") drawBS(list);
+}
+
+const bsOpen = new Set();
+// 科目ごとの内訳（貸借内訳と同じ計算）：{ 科目ID: { 名前: 金額 } }
+function bsItems(list, X, bal) {
+  const out = {};
+  computeBreakdown(list, state.accountsById, state.assets, X, state.parties).groups.forEach((g) => {
+    if (g.key === "sfin" || (g.accIds.length > 1 && !g.fixed)) return;
+    g.rows.forEach((r) => {
+      const id = g.fixed ? r.accId : g.accIds[0];
+      if (!id || !r.amt) return;
+      const m = out[id] || (out[id] = {});
+      m[r.label] = (m[r.label] || 0) + r.amt;
+    });
+  });
+  Object.keys(out).forEach((id) => {
+    const rest = (bal[id] || 0) - Object.values(out[id]).reduce((s, x) => s + x, 0);
+    if (rest) out[id]["（指定なし）"] = (out[id]["（指定なし）"] || 0) + rest;
+  });
+  return out;
 }
 
 function drawBS(list) {
@@ -254,9 +278,14 @@ function drawBS(list) {
     ? `<colgroup><col style="width:32%"><col style="width:19%"><col style="width:13%"><col style="width:19%"><col style="width:17%"></colgroup>`
     : `<colgroup><col style="width:34%"><col style="width:22%"><col style="width:22%"><col style="width:22%"></colgroup>`;
   const head = cg + `<thead><tr><th>科目</th><th class="r">${esc(labelOf(X))}末</th>${ratio ? '<th class="r" title="総資産に対する割合">割合</th>' : ""}<th class="r">${esc(labelOf(Y))}末</th><th class="r">増減</th></tr></thead>`;
+  const ci = bsItems(list, X, c.bal), pi = bsItems(list, Y, p.bal);
+  const names = (a) => [...new Set([...Object.keys(ci[a.id] || {}), ...Object.keys(pi[a.id] || {})])].filter((n) => (ci[a.id] || {})[n] || (pi[a.id] || {})[n]);
   const row = (a, sign) => {
     const cv = (c.bal[a.id] || 0) * sign, pv = (p.bal[a.id] || 0) * sign;
-    return `<tr><td>${link(a.id, "20.1", keyOf(X), accChip(a))}</td><td class="r num">${num(cv)}</td>${rc(cv)}<td class="r num muted2">${num(pv)}</td><td class="r num">${dif(cv - pv)}</td></tr>`;
+    const ns = names(a), open = bsOpen.has(a.id);
+    const tg = ns.length ? `<button type="button" class="pltg" data-tg="${esc(a.id)}" aria-expanded="${open}" aria-label="内訳を${open ? "閉じる" : "開く"}">${open ? "▼" : "▶"}</button>` : "";
+    const detail = open ? ns.map((n) => { const x = (ci[a.id] || {})[n] || 0, y = (pi[a.id] || {})[n] || 0; return `<tr class="plsub"><td>${esc(n)}</td><td class="r num">${num(x)}</td>${ratio ? '<td class="r num rt"></td>' : ""}<td class="r num muted2">${num(y)}</td><td class="r num">${dif(x - y)}</td></tr>`; }).join("") : "";
+    return `<tr><td>${tg}${link(a.id, "20.1", keyOf(X), accChip(a))}</td><td class="r num">${num(cv)}</td>${rc(cv)}<td class="r num muted2">${num(pv)}</td><td class="r num">${dif(cv - pv)}</td></tr>` + detail;
   };
   const subRow = (name, cv, pv, cls) => `<tr class="${cls || "sub"}"><td>${esc(name)}</td><td class="r num">${yen(cv)}</td>${rc(cv)}<td class="r num">${yen(pv)}</td><td class="r num">${dif(cv - pv)}</td></tr>`;
   const catSum = (cat, kind, sign, by) => inCat(cat, kind).reduce((s, a) => s + (by.bal[a.id] || 0) * sign, 0);
@@ -316,6 +345,13 @@ function drawBS(list) {
   { const col = document.querySelector("#view .bscol2"), right2 = document.querySelectorAll("#view .stgrid > section")[1];
     col.appendChild(right2); col.insertAdjacentHTML("beforeend", indic); }
   $("bs-ratio").addEventListener("change", (e) => { putFlag("bs-ratio", e.target.checked); drawBS(list); });
+  const bsIds = accs.filter((a) => names(a).length).map((a) => a.id);
+  if (bsIds.length) {
+    $("view").querySelector(".stgrid").insertAdjacentHTML("beforebegin", `<div class="plops"><span class="note">▶ を押すと内訳が開きます。</span> <button type="button" class="sub" id="bs-openall">すべて開く</button> <button type="button" class="sub" id="bs-closeall">すべて閉じる</button></div>`);
+    $("bs-openall").addEventListener("click", () => { bsIds.forEach((id) => bsOpen.add(id)); drawBS(list); });
+    $("bs-closeall").addEventListener("click", () => { bsOpen.clear(); drawBS(list); });
+  }
+  $("view").querySelectorAll(".pltg").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.tg; if (bsOpen.has(id)) bsOpen.delete(id); else bsOpen.add(id); drawBS(list); }));
 
   wire("bs", list, () => drawBS(list), () => {
     const L = [["区分", "番号", "科目", `${labelOf(X)}末`, `${labelOf(Y)}末`, "増減"].map(q).join(",")];

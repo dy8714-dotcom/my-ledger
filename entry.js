@@ -1,33 +1,33 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { listFor, activeFor, subName, taxFor } from "./subcore.js?v=0.2I66";
-import { addSub } from "./subaccounts.js?v=0.2I66";
-import { state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I66";
-import { downloadFullBackup } from "./backup.js?v=0.2I66";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I66";
-import { printSelectedOnly } from "./print.js?v=0.2I66";
-import { openBulkEdit } from "./bulkedit.js?v=0.2I66";
-import { renderSideBal } from "./sidebal.js?v=0.2I66";
-import { renderSideBud } from "./sidebud.js?v=0.2I66";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I66";
-import { savePatterns } from "./patsettings.js?v=0.2I66";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I66";
-import { sameAsLast } from "./inputhist.js?v=0.2I66";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I66";
+import { listFor, activeFor, subName, taxFor } from "./subcore.js?v=0.2I68";
+import { addSub } from "./subaccounts.js?v=0.2I68";
+import { loadAssets, state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I68";
+import { downloadFullBackup } from "./backup.js?v=0.2I68";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I68";
+import { printSelectedOnly } from "./print.js?v=0.2I68";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I68";
+import { renderSideBal } from "./sidebal.js?v=0.2I68";
+import { renderSideBud } from "./sidebud.js?v=0.2I68";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I68";
+import { savePatterns } from "./patsettings.js?v=0.2I68";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I68";
+import { sameAsLast } from "./inputhist.js?v=0.2I68";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth } from "./kinds.js?v=0.2I68";
 export const SAME_REASONS = [["alloc", "家事按分（生活で払った費用の事業分を、経費にする）"], ["allocback", "按分のやり直し・戻し"], ["bizlife", "事業と生活の付け替え"], ["asset", "固定資産の事業への用途変更"], ["taxoff", "税の充当（還付金・過誤納金を納付に充てる）"], ["taxrate", "税率の付け替え（8%・10%の訂正）"], ["cancel", "返品・値引き・取消"], ["party", "分野・取引先の付け替え"], ["yearend", "期末の調整（事業割合の改定など）"], ["other", "その他（自分で理由を書く。書かなくても登録できます）"]];
-import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I66";
-import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I66";
-import { renderRecBanner } from "./recurring.js?v=0.2I66";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I66";
-import { askClosedConfirm } from "./monthend.js?v=0.2I66";
-import { isClosed } from "./state.js?v=0.2I66";
+import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I68";
+import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I68";
+import { renderRecBanner } from "./recurring.js?v=0.2I68";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I68";
+import { askClosedConfirm } from "./monthend.js?v=0.2I68";
+import { isClosed } from "./state.js?v=0.2I68";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I66";
-import { candidates, relevantNos } from "./settle.js?v=0.2I66";
-import { createCombo } from "./combo.js?v=0.2I66";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I66";
+  from "./util.js?v=0.2I68";
+import { candidates, relevantNos } from "./settle.js?v=0.2I68";
+import { createCombo } from "./combo.js?v=0.2I68";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I68";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I66";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I68";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う
@@ -152,6 +152,13 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
       <span data-t="paidwrap" hidden><span class="note">実際に払った額</span> <input type="text" inputmode="numeric" data-t="paid" class="amt" placeholder="額面と同じなら空" autocomplete="off" style="width:130px"></span>
       <span class="note" data-t="note"></span>
     </div>
+    <div class="patbar assetbar" data-k="assetbar" hidden>
+      <b data-a="title"></b>
+      <input type="text" data-a="name" placeholder="品名（例：キーボード）" autocomplete="off" style="width:220px">
+      <span class="note">償却の回数</span><input type="text" inputmode="numeric" data-a="count" class="amt" autocomplete="off" style="width:70px">
+      <span class="note">開始月</span><input type="month" data-a="start">
+      <span class="note" data-a="note"></span>
+    </div>
     <div class="lines" data-k="lines" hidden>
       <div class="lcols">
         <div class="lcol" data-side="debit">
@@ -200,6 +207,45 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
   const candbar = q("candbar");
   let candSeq = 0;
   // 商品券（21）の記帳：券と枚数を選ぶと、金額が入り、仕訳の行に line.ticket が付く
+  // ----- 固定資産：記帳と同時に「月割り償却」へ登録する（新しい仕訳だけ） -----
+  const assetbar = q("assetbar");
+  const aEl = (k) => assetbar.querySelector(`[data-a="${k}"]`);
+  const isFixed = (id) => { const a = state.accountsById[id]; return !!a && a.category === "固定資産" && a.no !== 31; };
+  function assetTarget() { // 借方の固定資産の行（最初の1行）
+    if (isEdit) return null;
+    const cands = detail ? rows.filter((r) => r.sideEl.value === "debit").map((r) => ({ accId: r.acc.getValue().id, amount: parseAmount(r.amountEl.value) })) : [{ accId: debit.getValue().id, amount: parseAmount(amountEl.value) }];
+    return cands.find((x) => x.accId && isFixed(x.accId)) || null;
+  }
+  const assetStart = () => aEl("start").value || (dateEl.value || "").slice(0, 7);
+  function updateAsset() {
+    const t = assetTarget();
+    assetbar.hidden = !t;
+    if (!t) return;
+    const a = state.accountsById[t.accId];
+    aEl("title").textContent = `${a.no} ${a.name}：月割り償却に登録`;
+    const n = parseInt(aEl("count").value, 10);
+    aEl("note").textContent = aEl("name").value.trim() && n > 0 && t.amount > 0 ? `${n}回（毎月 約 ¥${yen(Math.floor(t.amount / n))}）。記帳すると自動で登録します。` : "品名と回数を入れると、記帳と同時に登録します。";
+    if (!aEl("start").value && dateEl.value) aEl("start").value = dateEl.value.slice(0, 7);
+  }
+  assetbar.addEventListener("input", updateAsset);
+  amountEl.addEventListener("input", () => { if (!assetbar.hidden) updateAsset(); });
+  function clearAsset() { aEl("name").value = ""; aEl("count").value = ""; aEl("start").value = ""; assetbar.hidden = true; }
+  // 保存の直前に呼ぶ。null＝やめる、{}＝登録しない、{asset}＝登録する
+  function planAsset(lines) {
+    const t = isEdit ? null : lines.find((l) => l.side === "debit" && isFixed(l.accId));
+    if (!t) return {};
+    const name = aEl("name").value.trim(), count = parseInt(aEl("count").value.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 65248)), 10);
+    if (!name || !(count >= 1) || !assetStart()) {
+      return window.confirm("固定資産の品名・償却の回数が入っていないので、月割り償却には登録されません。\n\nこのまま記帳しますか？（キャンセルで戻って入力できます）") ? {} : null;
+    }
+    const ym = assetStart(), id = "as_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const exp = state.accounts.find((x) => x.no === 74);
+    if (!exp) return {};
+    t.sub = { id, name };
+    return { asset: { id, data: { name, memo: t.memo || "", acquiredDate: dateEl.value, amount: t.amount, assetAccId: t.accId, expenseAccId: exp.id,
+      method: "count", count, monthly: 0, firstAmount: 0, perDay: 0, roundUnit: 1, roundMode: "floor", remainderTo: "last",
+      startMonth: ym.slice(2, 4) + "." + parseInt(ym.slice(5, 7), 10), bookedThrough: "", status: "active", biz: t.biz === "biz" ? "biz" : "life", posted: [] } } };
+  }
   const ticketbar = q("ticketbar");
   const tEl = (k) => ticketbar.querySelector(`[data-t="${k}"]`);
   let tk = { id: "", qty: 0, paid: 0 }, tkAuto = null;
@@ -357,6 +403,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
   async function updateCand() {
     updateTicket();
     updateSub();
+    updateAsset();
     const my = ++candSeq;
     const noOf = (id) => { const a = state.accountsById[id]; return a ? a.no : -1; };
     const dn = [], cn = [];
@@ -781,6 +828,7 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
     autoMemo = null;
     debit.clear(); credit.clear(); field.clear(); party.clear();
     sv = { debit: null, credit: null };
+    clearAsset();
     tk = { id: "", qty: 0, paid: 0 }; tkAuto = null; ticketbar.hidden = true; if (!meWrap.hidden) meEl.checked = false;
     memoEl.value = ""; amountEl.value = ""; markEl.value = ""; viaEl.value = ""; viaWrap.hidden = true; candbar.hidden = true; candbar.innerHTML = "";
     taxEl.value = "0"; taxTouched = false;
@@ -1078,6 +1126,8 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
       if (r === null) return;
       dueDate = r;
     }
+    const ap = planAsset(lines);
+    if (!ap) return;
     saveBtn.disabled = true;
     try {
       let partyId = pv.id || "";
@@ -1116,6 +1166,10 @@ function mountVoucherForm(root, { voucher = null, onSaved, onCancel, onDeleted, 
       if (isEdit) id = voucher.id;
       else { id = "v_" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); data.createdAt = serverTimestamp(); }
       await setDoc(doc(col("vouchers"), id), data, { merge: true });
+      if (ap.asset) {
+        try { await setDoc(doc(col("assets"), ap.asset.id), { ...ap.asset.data, voucherId: id, createdAt: serverTimestamp(), updatedAt: serverTimestamp() }); await loadAssets(); }
+        catch (err) { console.error("[月割り償却の登録]", err); window.alert("仕訳は記帳できましたが、月割り償却の登録に失敗しました。設定の「月割り償却」から登録してください：" + (err.code || err.message)); }
+      }
       if (deprMode) await afterDeprEdit(voucher, newDebit, deprMode);
       if (priceRec && priceUpdate) {
         const nv = lines.filter((l) => l.side === "debit").reduce((x, l) => x + l.amount, 0);

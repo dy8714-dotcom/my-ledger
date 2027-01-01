@@ -1,15 +1,15 @@
 // 貸借内訳（9章・I8a）：科目の残高と、内訳（取引先ごと・固定資産ごと）の合計を照合する
-import { subName, prefillPoints, pointDeltas } from "./subcore.js?v=0.2I66";
-import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I66";
-import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I66";
+import { subName, prefillPoints, pointDeltas } from "./subcore.js?v=0.2I68";
+import { state, col, loadAllVouchers, loadAssets } from "./state.js?v=0.2I68";
+import { $, esc, yen, shiftMonth, showError, openModal, closeModal } from "./util.js?v=0.2I68";
 import { setDoc, doc } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { bsAt } from "./statements.js?v=0.2I66";
-import { openReassign } from "./settle.js?v=0.2I66";
-import { prefillRows, ticketById, ticketDeltas } from "./tickets.js?v=0.2I66";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I66";
-import { accruedRows, activeLoans, balanceAfter, endMonth } from "./loancore.js?v=0.2I66";
-import { loadLoans } from "./payments.js?v=0.2I66";
-import { reloadBnpl } from "./bnpl.js?v=0.2I66";
+import { bsAt } from "./statements.js?v=0.2I68";
+import { openReassign } from "./settle.js?v=0.2I68";
+import { prefillRows, ticketById, ticketDeltas } from "./tickets.js?v=0.2I68";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I68";
+import { accruedRows, activeLoans, balanceAfter, endMonth } from "./loancore.js?v=0.2I68";
+import { loadLoans } from "./payments.js?v=0.2I68";
+import { reloadBnpl } from "./bnpl.js?v=0.2I68";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const labelOf = (idx) => `${2000 + Math.floor(idx / 12)}年${(idx % 12) + 1}月`;
@@ -76,14 +76,17 @@ export function computeBreakdown(list, accountsById, assets, X, parties, opening
         if (l.accId !== a.id) return;
         let k = no === 41 && v.payVia ? "via:" + v.payVia : v.partyId || ""; // 後払いの未払費用は、後払い会社ごとにまとめる
         if (no === 22) k += "\u0001" + subName(l, a, v.month); // 仮払金は「何の仮払か」でも分ける
+        else if (no !== 20) { const sn = subName(l, a, v.month); if (sn) k = "sub:" + sn; } // 未払費用・借入金などは、補助科目があれば補助科目で分ける
         by[k] = (by[k] || 0) + (l.side === "debit" ? 1 : -1) * sign * (l.amount || 0);
       });
     });
     const ops = openings.filter((o) => o.key === "p" + no && o.partyId);
     const opTotal = ops.reduce((s, o) => s + (o.amount || 0), 0);
     ops.forEach((o) => { const k = no === 22 ? o.partyId + "\u0001" : o.partyId; by[k] = (by[k] || 0) + (o.amount || 0); });
-    const nameOf = (id) => id.startsWith("via:") ? (((state.bnpl || []).find((b) => b.id === id.slice(4)) || {}).name || "（後払い）") : ((parties || state.parties || []).find((p) => p.id === id) || {}).name || "（削除された取引先）";
-    let rows = no === 22 ? advanceRows(by, nameOf) : Object.keys(by).filter((k) => k && by[k] !== 0).map((k) => ({ label: nameOf(k), amt: by[k] }));
+    const nameOf = (id) => id.startsWith("sub:") ? id.slice(4) : id.startsWith("via:") ? (((state.bnpl || []).find((b) => b.id === id.slice(4)) || {}).name || "（後払い）") : ((parties || state.parties || []).find((p) => p.id === id) || {}).name || "（削除された取引先）";
+    const merged = {}; // 補助科目と取引先が同じ名前なら、1行にまとめる
+    Object.keys(by).forEach((k) => { if (k && no !== 22) merged[nameOf(k)] = (merged[nameOf(k)] || 0) + by[k]; });
+    let rows = no === 22 ? advanceRows(by, nameOf) : Object.keys(merged).filter((n) => merged[n] !== 0).map((n) => ({ label: n, amt: merged[n] }));
     rows.sort((p, r) => Math.abs(r.amt) - Math.abs(p.amt));
     // 未払費用・買掛金は、支払いタブと同じ内容（払う先・内容・払う予定の日）で出す。借入金は、支払いタブで登録した借入先ごと
     // （基準月を決めて内訳を入れ直している間は、これまでどおり基準月からの内訳を出す）
@@ -108,16 +111,16 @@ export function computeBreakdown(list, accountsById, assets, X, parties, opening
   const fx = [];
   (assets || []).forEach((as) => {
     if (!as.acquiredDate || idxOf(as.acquiredDate.slice(2, 4) + "." + parseInt(as.acquiredDate.slice(5, 7), 10)) > X) return;
-    let dep = 0;
+    let dep = 0, cur = 0;
     list.forEach((v) => {
       if (v.assetId !== as.id || idxOf(v.month) > X) return;
-      (v.lines || []).forEach((l) => { if (l.side === "credit" && l.accId === as.assetAccId) dep += l.amount || 0; });
+      (v.lines || []).forEach((l) => { if (l.side === "credit" && l.accId === as.assetAccId) { dep += l.amount || 0; if (idxOf(v.month) === X) cur += l.amount || 0; } });
     });
     const rest = (as.amount || 0) - dep;
-    if (rest !== 0) fx.push({ label: as.name, amt: rest, note: `取得 ${yen(as.amount || 0)}／償却済み ${yen(dep)}` });
+    if (rest !== 0) fx.push({ label: as.name, amt: rest, note: `取得 ${yen(as.amount || 0)}／償却済み ${yen(dep)}`, accId: as.assetAccId, cost: as.amount || 0, dep, cur });
   });
   const fxOps = openings.filter((o) => o.key === "fx");
-  fxOps.forEach((o) => { if (o.amount) fx.push({ label: o.label || "（期首の資産）", amt: o.amount || 0, note: "期首の内訳" }); });
+  fxOps.forEach((o) => { if (o.amount) fx.push({ label: o.label || "（期首の資産）", amt: o.amount || 0, note: "期首の内訳", cost: o.amount || 0, dep: 0, cur: 0 }); });
   const fxTotal = fx.reduce((s, r) => s + r.amt, 0);
   const fxBal = [...accIds].reduce((s, id) => s + (bs.bal[id] || 0), 0);
   if (fx.length || fxBal !== 0) {
@@ -153,6 +156,26 @@ export function computeBreakdown(list, accountsById, assets, X, parties, opening
     if (any && bal !== named) rows.push({ label: "（種類の指定なし）", amt: bal - named });
     if (any && (bal || rows.length)) groups.push({ key: "sub25", noact: true, title: `${a25.no} ${a25.name}`, sub: "種類ごと・参考", accIds: [a25.id], rows, noParty: 0, total: bal, bal, diff: 0, ok: true, opTotal: 0 });
   }
+  // 前払費用・仮受金・前受金・預り金・借入金など：補助科目（なければ取引先）ごとの参考の内訳
+  [23, 38, 39, 42, 44, 46, 47].forEach((no) => {
+    const a = accByNo(accountsById, no);
+    if (!a || a.hidden) return;
+    const bal = bs.bal[a.id] || 0;
+    if (!bal) return;
+    const sign = a.kind === "asset" ? 1 : -1, by = {};
+    list.forEach((v) => {
+      if (idxOf(v.month) > X) return;
+      (v.lines || []).forEach((l) => {
+        if (l.accId !== a.id) return;
+        const n = subName(l, a, v.month) || ((parties || state.parties || []).find((p) => p.id === v.partyId) || {}).name || "（指定なし）";
+        by[n] = (by[n] || 0) + (l.side === "debit" ? 1 : -1) * sign * (l.amount || 0);
+      });
+    });
+    const rows = Object.keys(by).filter((n) => by[n]).map((n) => ({ label: n, amt: by[n] }));
+    const named = rows.reduce((s, r) => s + r.amt, 0);
+    if (bal !== named) rows.push({ label: "（指定なし）", amt: bal - named });
+    groups.push({ key: "sub" + no, noact: true, title: `${a.no} ${a.name}`, sub: "補助科目ごと", accIds: [a.id], rows, noParty: 0, total: bal, bal, diff: 0, ok: true, opTotal: 0 });
+  });
   const allOk = groups.every((g) => g.ok) && bs.gap === 0;
   return { groups, bs, allOk, ngCount: groups.filter((g) => !g.ok).length, before: false, baseIdx };
 }
@@ -202,17 +225,19 @@ function draw(list) {
 
   const body = r.groups.map((g) => {
     const open = openKeys.has(g.key) || !g.ok;
-    const cols = g.unit ? 4 : 3;
-    const rows = g.rows.map((x) => g.unit ? `<tr><td>${esc(x.label)}</td><td class="r num">${num(x.price)}</td><td class="r num">${x.qty}${esc(g.unit)}</td><td class="r num">${num(x.amt)}</td></tr>` : `<tr><td>${esc(x.label)}</td><td class="r num">${num(x.amt)}</td><td class="muted">${esc(x.note || "")}</td></tr>`).join("") +
+    const cols = g.unit ? 4 : g.fixed ? 5 : 3;
+    const noOf = (id) => (state.accountsById[id] || {}).no || "";
+    const dash = (n) => (n ? yen(n) : `<span class="muted">－</span>`);
+    const rows = g.rows.map((x) => g.fixed ? `<tr><td>${x.accId ? noOf(x.accId) + "　" : ""}${esc(x.label)}</td><td class="r num">${num(x.cost)}</td><td class="r num">${dash(x.dep)}</td><td class="r num">${dash(x.cur)}</td><td class="r num">${num(x.amt)}</td></tr>` : g.unit ? `<tr><td>${esc(x.label)}</td><td class="r num">${num(x.price)}</td><td class="r num">${x.qty}${esc(g.unit)}</td><td class="r num">${num(x.amt)}</td></tr>` : `<tr><td>${esc(x.label)}</td><td class="r num">${num(x.amt)}</td><td class="muted">${esc(x.note || "")}</td></tr>`).join("") +
       (g.noParty ? `<tr class="bk-warnrow"><td>（取引先なし）</td><td class="r num">${num(g.noParty)}</td><td>取引先を付けると照合に入ります</td></tr>` : "") +
       (g.snap && !g.empty && g.diff ? (g.unit ? `<tr class="bk-warnrow"><td>（内訳が足りない分）</td><td></td><td></td><td class="r num">${num(g.diff)}</td></tr>` : `<tr class="bk-warnrow"><td>（内訳が足りない分）</td><td class="r num">${num(g.diff)}</td><td>科目の残高との差です</td></tr>`) : "") +
-      (g.fixed && g.diff ? `<tr class="bk-warnrow"><td>（資産の登録なし）</td><td class="r num">${num(g.diff)}</td><td>設定の「月割り償却」に登録されていない分です</td></tr>` : "") +
+      (g.fixed && g.diff ? `<tr class="bk-warnrow"><td colspan="4">（資産の登録なし）設定の「月割り償却」に登録されていない分です</td><td class="r num">${num(g.diff)}</td></tr>` : "") +
       (!g.rows.length && !g.noParty && !(g.fixed && g.diff) && !(g.snap && g.diff) ? `<tr><td colspan="${cols}" class="muted">内訳はありません</td></tr>` : "") +
       (g.snap && g.empty && g.diff ? (g.unit ? `<tr class="bk-warnrow"><td>（未入力）</td><td></td><td></td><td class="r num">${num(g.diff)}</td></tr>` : `<tr class="bk-warnrow"><td>（未入力）</td><td class="r num">${num(g.diff)}</td><td>この月の内訳をまだ入れていません</td></tr>`) : "") +
-      (g.unit ? `<tr class="tot"><td>内訳の合計</td><td></td><td class="r num">${g.qtyTotal || 0}${esc(g.unit)}</td><td class="r num">${num(g.total)}</td></tr>` : `<tr class="tot"><td>内訳の合計</td><td class="r num">${num(g.total)}</td><td></td></tr>`);
+      (g.fixed ? `<tr class="tot"><td>内訳の合計</td><td class="r num">${num(g.rows.reduce((s, x) => s + x.cost, 0))}</td><td class="r num">${num(g.rows.reduce((s, x) => s + x.dep, 0))}</td><td class="r num">${num(g.rows.reduce((s, x) => s + x.cur, 0))}</td><td class="r num">${num(g.total)}</td></tr>` : g.unit ? `<tr class="tot"><td>内訳の合計</td><td></td><td class="r num">${g.qtyTotal || 0}${esc(g.unit)}</td><td class="r num">${num(g.total)}</td></tr>` : `<tr class="tot"><td>内訳の合計</td><td class="r num">${num(g.total)}</td><td></td></tr>`);
     return `<section class="bkgrp${open ? "" : " bkclosed"}" data-key="${g.key}">
       <button type="button" class="bkhead"><span><span class="bkarrow">▸</span> ${esc(g.title)} <span class="note">（${esc(g.sub)}）</span></span><span class="${g.ok ? "bk-ok" : "bk-ng"}">${g.ok ? "✓" : "⚠"}　${yen(g.bal)}</span></button>
-      <div class="bkbody"><div class="bkact">${g.noact ? "" : ""}${g.noact ? "" : /^p\d+$/.test(g.key) ? `<button type="button" class="sub bkre" data-no="${g.key.slice(1)}">取引先を付け替える</button> ` : ""}${g.snap ? `<button type="button" class="sub bksn" data-key="${g.key}">この月の内訳を入力${g.empty ? "" : "（入力済み）"}</button>` : `<button type="button" class="sub bkop" data-key="${g.key}">基準月末の内訳を登録${g.opTotal ? "（登録済み " + yen(g.opTotal) + "）" : ""}</button>`}</div><table class="tbl tb st">${g.unit ? `<colgroup><col style="width:40%"><col style="width:20%"><col style="width:16%"><col style="width:24%"></colgroup><thead><tr><th>${esc(g.labelName)}</th><th class="r">1${esc(g.unit)}の金額</th><th class="r">${esc(g.unit)}数</th><th class="r">金額（小計）</th></tr></thead>` : `<colgroup><col style="width:34%"><col style="width:22%"><col style="width:44%"></colgroup><thead><tr><th>${g.fixed ? "品名" : g.snap ? esc(g.labelName) : "取引先"}</th><th class="r">金額</th><th>備考</th></tr></thead>`}<tbody>${rows}</tbody></table></div></section>`;
+      <div class="bkbody"><div class="bkact">${g.noact ? "" : ""}${g.noact ? "" : /^p\d+$/.test(g.key) ? `<button type="button" class="sub bkre" data-no="${g.key.slice(1)}">取引先を付け替える</button> ` : ""}${g.snap ? `<button type="button" class="sub bksn" data-key="${g.key}">この月の内訳を入力${g.empty ? "" : "（入力済み）"}</button>` : `<button type="button" class="sub bkop" data-key="${g.key}">基準月末の内訳を登録${g.opTotal ? "（登録済み " + yen(g.opTotal) + "）" : ""}</button>`}</div><table class="tbl tb st">${g.fixed ? `<colgroup><col style="width:36%"><col style="width:16%"><col style="width:16%"><col style="width:16%"><col style="width:16%"></colgroup><thead><tr><th>品名</th><th class="r">取得額</th><th class="r">償却済み</th><th class="r">この月の償却</th><th class="r">残り</th></tr></thead>` : g.unit ? `<colgroup><col style="width:40%"><col style="width:20%"><col style="width:16%"><col style="width:24%"></colgroup><thead><tr><th>${esc(g.labelName)}</th><th class="r">1${esc(g.unit)}の金額</th><th class="r">${esc(g.unit)}数</th><th class="r">金額（小計）</th></tr></thead>` : `<colgroup><col style="width:34%"><col style="width:22%"><col style="width:44%"></colgroup><thead><tr><th>${g.fixed ? "品名" : g.snap ? esc(g.labelName) : "取引先"}</th><th class="r">金額</th><th>備考</th></tr></thead>`}<tbody>${rows}</tbody></table></div></section>`;
   }).join("");
 
   const gapBadge = `<span class="${r.bs.gap === 0 ? "okbadge" : "warnbadge"}">貸借一致 ${r.bs.gap === 0 ? "✓" : "✗ 差額 " + yen(r.bs.gap)}</span> <span class="${r.groups.every((g) => g.ok) ? "okbadge" : "warnbadge"}">内訳照合 ${r.groups.every((g) => g.ok) ? "✓" : "⚠ " + r.ngCount + "件"}</span>`;

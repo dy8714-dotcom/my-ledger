@@ -1,7 +1,7 @@
 // 月割り償却（手順I2a）：資産の登録と予定表
-import { state, col, db, loadAssets, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I66";
-import { $, esc, yen, ymd, openModal, closeModal, showError } from "./util.js?v=0.2I66";
-import { doc, addDoc, updateDoc, writeBatch, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
+import { state, col, db, loadAssets, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I68";
+import { $, esc, yen, ymd, openModal, closeModal, showError } from "./util.js?v=0.2I68";
+import { doc, addDoc, updateDoc, writeBatch, getDoc, arrayUnion, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 // ---------- 計算（画面に依存しない部分） ----------
 export const monthIdx = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return (2000 + y) * 12 + mm - 1; };
@@ -133,13 +133,13 @@ function openForm(a) {
   const dis = locked ? " disabled" : "";
   openModal(`<div class="dialog wide" role="dialog" aria-modal="true">
     <h2>${isEdit ? "償却資産の予定表・編集" : "償却資産を登録"}</h2>
-    ${locked ? `<p class="note">仕訳に計上した月があるため、金額・回数・方法は変えられません（変更は「今月だけ／来月以降も」の機能で行います）。品名・メモ・状態は直せます。</p>` : ""}
+    ${locked ? `<p class="note">仕訳に計上した月があるため、金額・回数・方法は変えられません（変更は「今月だけ／来月以降も」の機能で行います）。品名・メモ・状態・資産科目は直せます。資産科目を直すと、計上済みの償却の仕訳の科目も一緒に直します。</p>` : ""}
     <div class="fgrid">
       <label>品名<input id="as-name" value="${esc(v.name)}"></label>
       <label>メモ<input id="as-memo" value="${esc(v.memo || "")}"></label>
       <label>取得日<input type="date" id="as-date" value="${esc(v.acquiredDate || "")}"${dis}></label>
       <label>取得額（円）<input id="as-amount" inputmode="numeric" value="${esc(v.amount)}"${dis}></label>
-      <label>資産科目<select id="as-acc"${dis}>${accOptions(assetAccs, v.assetAccId)}</select></label>
+      <label>資産科目<select id="as-acc">${accOptions(assetAccs, v.assetAccId)}</select></label>
       <label>償却先の経費科目<select id="as-exp"${dis}>${accOptions(expAccs, v.expenseAccId)}</select></label>
       <label>償却の方法<select id="as-method"${dis}>${Object.entries(METHOD).map(([k, t]) => `<option value="${k}"${k === v.method ? " selected" : ""}>${t}</option>`).join("")}</select></label>
       <label>開始月<input type="month" id="as-start" value="${esc(toInput(v.startMonth))}"${dis}></label>
@@ -164,6 +164,12 @@ function openForm(a) {
       </div>
       <p class="note">残っている額を、1件の仕訳でまとめて処理し、この資産を「処分」にします。売却して代金を受け取る場合は、この処理のあとで、売却の記帳を別にしてください。</p>
       <button type="button" class="danger" id="lp-go">残額を一括処理する</button></details>` : ""}
+    ${isEdit && a.status === "active" && (state.openings || []).some((o) => o.key === "fx" && o.amount) ? `<details class="lump"><summary>前からの残り（期首の内訳）を足して、割り直す</summary>
+      <div class="fgrid">
+        <label>足す残り<select id="mg-src">${(state.openings || []).map((o, i) => (o.key === "fx" && o.amount ? `<option value="${i}">${esc(o.label || "（品名なし）")}：¥${yen(o.amount)}</option>` : "")).join("")}</select></label>
+      </div>
+      <p class="note" id="mg-note"></p>
+      <button type="button" class="primary" id="mg-go">この残りを足して割り直す</button></details>` : ""}
     <div class="tablewrap" style="max-height:300px;overflow:auto"><table class="tbl" style="min-width:0"><thead><tr><th>回</th><th>月度</th><th class="amt">金額</th><th class="amt">累計</th><th class="amt">残り</th><th>状態</th></tr></thead><tbody id="as-sched"></tbody></table></div>
     <div class="actions"><button type="button" class="sub" id="as-cancel">閉じる</button><button type="button" class="primary" id="as-save">${isEdit ? "保存" : "登録する"}</button></div>
   </div>`);
@@ -211,6 +217,20 @@ function openForm(a) {
       $("as-msg").textContent = "失敗しました：" + (err.code || err.message);
     }
   });
+  if ($("mg-go")) {
+    const show = () => {
+      const m = planMerge(a, (state.openings[Number($("mg-src").value)] || {}).amount || 0);
+      $("mg-note").textContent = m.error || `取得額 ¥${yen(a.amount)} → ¥${yen(m.amount)}。記帳済みの月は変えず、${m.from} からの ${m.n}回を、毎月 ¥${yen(m.monthly)} にします。新しい仕訳は作りません。`;
+      $("mg-go").disabled = !!m.error;
+    };
+    $("mg-src").addEventListener("change", show); show();
+    $("mg-go").addEventListener("click", async () => {
+      const i = Number($("mg-src").value);
+      $("mg-go").disabled = true;
+      try { await mergeOpening(a, i); closeModal(); renderAssets(); }
+      catch (err) { console.error("[残りを足す]", err); $("mg-go").disabled = false; $("as-msg").textContent = "失敗しました：" + (err.code || err.message); }
+    });
+  }
   $("as-save").addEventListener("click", async () => {
     cur = read();
     if (!cur.name) return ($("as-msg").textContent = "品名を入れてください。");
@@ -223,7 +243,9 @@ function openForm(a) {
       const data = { ...cur, updatedAt: serverTimestamp() };
       if (isEdit) {
         const keep = locked ? { name: cur.name, memo: cur.memo, status: cur.status, biz: cur.biz, updatedAt: serverTimestamp() } : data;
-        await updateDoc(doc(col("assets"), a.id), keep);
+        if (locked && cur.assetAccId !== a.assetAccId) {
+          if (!(await moveAssetAccount(a, cur.assetAccId, keep))) { $("as-save").disabled = false; return; }
+        } else await updateDoc(doc(col("assets"), a.id), keep);
       } else await addDoc(col("assets"), { ...data, posted: [], createdAt: serverTimestamp() });
       closeModal();
       renderAssets();
@@ -235,6 +257,57 @@ function openForm(a) {
   });
 }
 
+
+// 資産科目の直し：台帳と、計上済みの償却の仕訳（貸方の資産科目）を、まとめて同時に直す
+export async function moveAssetAccount(a, newAccId, data) {
+  const found = [];
+  for (const p of a.posted || []) {
+    const snap = await getDoc(doc(col("vouchers"), p.voucherId));
+    if (snap.exists()) found.push({ id: p.voucherId, month: p.month, v: snap.data() });
+  }
+  const closed = [...new Set(found.filter((f) => !f.v.deleted && isClosed(f.month)).map((f) => f.month))];
+  if (closed.length && !window.confirm(`${closed.join("・")}月度は締め済みです。資産科目を直すと、締めたときの残高とずれます。直しますか？`)) return false;
+  const batch = writeBatch(db);
+  found.forEach((f) => {
+    const lines = (f.v.lines || []).map((l) => (l.side === "credit" && l.accId === a.assetAccId ? { ...l, accId: newAccId } : l));
+    batch.update(doc(col("vouchers"), f.id), { lines, updatedAt: serverTimestamp() });
+  });
+  batch.update(doc(col("assets"), a.id), { ...data, assetAccId: newAccId });
+  await batch.commit();
+  a.assetAccId = newAccId;
+  state.allVouchers = null;
+  await loadVouchers();
+  return true;
+}
+
+// 期首の内訳の残りを資産に足して、記帳していない月で割り直す
+export function planMerge(a, add) {
+  const rows = annotate(computeSchedule(a).rows, a);
+  const done = rows.filter((r) => r.st !== "todo"), todo = rows.filter((r) => r.st === "todo");
+  if (!todo.length || !(add > 0)) return { error: "割り直す月がありません。" };
+  const amount = a.amount + add, rest = amount - done.reduce((s, r) => s + r.amount, 0);
+  const monthly = Math.floor(rest / todo.length);
+  const asset = { ...a, amount, method: "count", count: rows.length, monthly, firstAmount: 0, remainderTo: "last", fixed: done.map((r) => ({ month: r.month, amount: r.amount })) };
+  const sc = computeSchedule(asset);
+  if (sc.error) return { error: sc.error };
+  return { asset, amount, monthly, n: todo.length, from: todo[0].month, error: "" };
+}
+
+export async function mergeOpening(a, index) {
+  const o = (state.openings || [])[index];
+  if (!o || o.key !== "fx") throw new Error("足す内訳が見つかりません。");
+  const m = planMerge(a, o.amount);
+  if (m.error) throw new Error(m.error);
+  const x = m.asset;
+  const upd = { amount: x.amount, method: x.method, count: x.count, monthly: x.monthly, firstAmount: 0, remainderTo: x.remainderTo, fixed: x.fixed, added: [...(a.added || []), { label: o.label || "", amount: o.amount }] };
+  const items = state.openings.filter((_, i) => i !== index);
+  const batch = writeBatch(db);
+  batch.update(doc(col("assets"), a.id), { ...upd, updatedAt: serverTimestamp() });
+  batch.set(doc(col("meta"), "openings"), { items, baseMonth: state.baseMonth || null, updatedAt: Date.now() });
+  await batch.commit();
+  Object.assign(a, upd);
+  state.openings = items;
+}
 
 // ---------- 月末の下書き（I2b） ----------
 const lastDayOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return `${2000 + y}-${String(mm).padStart(2, "0")}-${String(daysIn(m)).padStart(2, "0")}`; };
