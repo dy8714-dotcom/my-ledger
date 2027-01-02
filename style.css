@@ -824,3 +824,6 @@ tr.ebitda td { border-top: 2px solid #000; border-bottom: 2px solid #000; }
 #postcheck .pcedit { display: flex; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 4px; }
 #postcheck .pcedit label { display: flex; align-items: center; gap: 6px; margin: 0; }
 #postcheck .pcedit select, #postcheck .pcedit input[type="text"] { width: 220px; max-width: 60vw; }
+.plplan { margin-left: 4px; font-size: 11px; border: 1px solid #777; border-radius: 3px; padding: 0 3px; }
+tr.plreal td:first-child { padding-left: 30px; }
+@media print { .plplan { font-size: 7pt; } }

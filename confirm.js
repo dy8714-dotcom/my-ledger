@@ -1,7 +1,7 @@
 // 仕訳を作る前の共通プレビュー（手順J62）。分野と取引先を確かめて、直してから登録する
-import { state, col, db, loadAllVouchers, loadParties } from "./state.js?v=0.2I72";
-import { esc, hk } from "./util.js?v=0.2I72";
-import { previewTableHtml } from "./entry.js?v=0.2I72";
+import { state, col, db, loadAllVouchers, loadParties } from "./state.js?v=0.2I73";
+import { esc, hk } from "./util.js?v=0.2I73";
+import { previewTableHtml } from "./entry.js?v=0.2I73";
 import { doc, setDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 // 科目・金額・補助科目がすべて同じなら、同じ仕訳

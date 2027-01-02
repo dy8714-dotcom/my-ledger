@@ -1,8 +1,8 @@
 // C/F（キャッシュフロー）：CF計算書（営業・投資・財務）と、日別の資金の動き（I9a）
-import { state, loadAllVouchers } from "./state.js?v=0.2I72";
-import { $, esc, yen, shiftMonth, showError } from "./util.js?v=0.2I72";
-import { bsAt, compareMonth } from "./statements.js?v=0.2I72";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I72";
+import { state, loadAllVouchers } from "./state.js?v=0.2I73";
+import { $, esc, yen, shiftMonth, showError } from "./util.js?v=0.2I73";
+import { bsAt, compareMonth } from "./statements.js?v=0.2I73";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I73";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 const keyOf = (i) => String(Math.floor(i / 12)).padStart(2, "0") + "." + ((i % 12) + 1);
@@ -21,7 +21,8 @@ export const CF_ROWS = [
   { key: "op_sal", group: "op", label: "給与（総支給額）" },
   { key: "op_misc", group: "op", label: "雑収入・その他の収入" },
   { key: "op_biz", group: "op", label: "事業の経費" },
-  { key: "op_life", group: "op", label: "生活費" },
+  { key: "op_fam", group: "op", label: "生活費Ⅰ（76 家計費・生活費支給）" },
+  { key: "op_life", group: "op", label: "生活費Ⅱ（それ以外の生活費）" },
   { key: "op_tax", group: "op", label: "税金・社会保険" },
   { key: "op_adv", group: "op", label: "立替・仮払金の精算（仮払・仮受・前受・前払）" },
   { key: "op_pay", group: "op", label: "未払費用・買掛金などの支払い" },
@@ -57,7 +58,7 @@ export function classify(a, l) {
   if (a.kind === "expense") {
     if (c === "税金・社会保険") return "op_tax";
     if (c === "評価・特別損益") return [86, 87].includes(a.no) ? "inv_sale" : "op_other";
-    return l.biz === "biz" ? "op_biz" : "op_life";
+    return l.biz === "biz" ? "op_biz" : a.no === 76 ? "op_fam" : "op_life";
   }
   return "op_other"; // 純資産（事業主貸・借）など
 }

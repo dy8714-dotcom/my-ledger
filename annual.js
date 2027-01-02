@@ -1,14 +1,14 @@
 // 年間の表（I9b）：1月〜12月を横に並べた P/L・試算表（損益）・C/F。印刷は横向き
-import { state, loadAllVouchers } from "./state.js?v=0.2I72";
-import { $, esc, yen, showError } from "./util.js?v=0.2I72";
-import { CATEGORIES } from "./seed.js?v=0.2I72";
-import { computeTrial } from "./trial.js?v=0.2I72";
-import { plCalc, bsAt, ASSET_CATS, LIAB_CATS } from "./statements.js?v=0.2I72";
-import { computeCF, CF_ROWS, cashBalance } from "./cashflow.js?v=0.2I72";
-import { simulateYear, simulateMonth, loadSimCtx, MODES } from "./simulator.js?v=0.2I72";
+import { state, loadAllVouchers } from "./state.js?v=0.2I73";
+import { $, esc, yen, showError } from "./util.js?v=0.2I73";
+import { CATEGORIES } from "./seed.js?v=0.2I73";
+import { computeTrial } from "./trial.js?v=0.2I73";
+import { plCalc, bsAt, ASSET_CATS, LIAB_CATS } from "./statements.js?v=0.2I73";
+import { computeCF, CF_ROWS, cashBalance } from "./cashflow.js?v=0.2I73";
+import { simulateYear, simulateMonth, loadSimCtx, MODES } from "./simulator.js?v=0.2I73";
 
 const STAGES = [
-  [1, "Ⅰ 事業"], [2, "Ⅱ 給与・その他の収入"], [3, "Ⅲ 税金・社会保険"], [4, "Ⅳ 生活費"], [5, "Ⅴ 評価・特別損益"]
+  [1, "Ⅰ 事業"], [2, "Ⅱ 給与・その他の収入"], [3, "Ⅲ 税金・社会保険"], [4, "Ⅴ 生活費"], [5, "Ⅵ 評価・特別損益"]
 ];
 const GROUPS = [["op", "営業CF（日々のお金の出入り）", "営業CF 計"], ["inv", "投資CF（証券・仮想通貨・固定資産）", "投資CF 計"], ["fin", "財務CF（借入・返済）", "財務CF 計"]];
 const VIEWS = [["pl", "年間P/L"], ["tb", "年間試算表（損益）"], ["cf", "年間C/F"], ["bs", "年間B/S（月末残高）"], ["sim", "シミュレーション"], ["simm", "月別の予定"]];
@@ -47,8 +47,9 @@ function buildPL(list, y, scope) {
   const t = (k) => cols.map((c) => c.t[k]);
   rows.push(grpHtml(STAGES[0][1])); rows.push(...itemRows(1, "revenue").map(rowHtml)); rows.push(rowHtml(row("売上 計", t("rev1"), "sub"))); rows.push(...itemRows(1, "expense").map(rowHtml)); rows.push(rowHtml(row("事業の経費 計", t("exp1"), "sub"))); rows.push(rowHtml(row("事業利益", t("p1"), "sub")));
   rows.push(grpHtml(STAGES[1][1])); rows.push(...itemRows(2).map(rowHtml)); rows.push(rowHtml(row("税引前の収入 計（Ⅰ＋Ⅱ）", t("pre"), "sub")));
-  rows.push(grpHtml(STAGES[2][1])); rows.push(...itemRows(3).map(rowHtml)); rows.push(rowHtml(row("手取り（税引後）", t("take"), "sub")));
-  rows.push(grpHtml(STAGES[3][1])); rows.push(...itemRows(4).map(rowHtml)); rows.push(rowHtml(row("貯蓄・投資に回せた額", t("save"), "sub")));
+  rows.push(grpHtml(STAGES[2][1])); rows.push(...itemRows(3).map(rowHtml)); const fam = (r) => r.label.startsWith("76 ");
+  rows.push(grpHtml("Ⅳ 家計費（生活費支給）")); rows.push(...itemRows(4).filter(fam).map(rowHtml)); rows.push(rowHtml(row("手取り（Ⅰ＋Ⅱ−Ⅲ−Ⅳ）", t("take"), "sub")));
+  rows.push(grpHtml(STAGES[3][1])); rows.push(...itemRows(4).filter((r) => !fam(r)).map(rowHtml)); rows.push(rowHtml(row("生活費 計", t("life"), "sub"))); rows.push(rowHtml(row("貯蓄・投資に回せた額", t("save"), "sub")));
   rows.push(grpHtml(STAGES[4][1])); rows.push(...itemRows(5, "revenue").map(rowHtml)); rows.push(...itemRows(5, "expense").map(rowHtml)); rows.push(rowHtml(row("当期の純損益", t("net"), "tot")));
   return { rows, csv: null };
 }

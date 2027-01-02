@@ -1,5 +1,5 @@
 // 月末タブで作る仕訳の、分野（68 決算・調整）と取引先（手順J61）
-import { state, col, db, loadAllVouchers, loadVouchers, loadParties } from "./state.js?v=0.2I72";
+import { state, col, db, loadAllVouchers, loadVouchers, loadParties } from "./state.js?v=0.2I73";
 import { doc, setDoc, writeBatch, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 
 const CLOSE_KINDS = ["depr", "valuation", "adjust", "alloc"];

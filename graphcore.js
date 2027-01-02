@@ -1,8 +1,8 @@
 // グラフ用の数字づくり（画面に触らない）
-import { bsAt, plCalc } from "./statements.js?v=0.2I72";
-import { computeCF, cashBalance } from "./cashflow.js?v=0.2I72";
-import { computeYear } from "./honchocore.js?v=0.2I72";
-import { bsOf, plOf } from "./honchocore.js?v=0.2I72";
+import { bsAt, plCalc } from "./statements.js?v=0.2I73";
+import { computeCF, cashBalance } from "./cashflow.js?v=0.2I73";
+import { computeYear } from "./honchocore.js?v=0.2I73";
+import { bsOf, plOf } from "./honchocore.js?v=0.2I73";
 
 export const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 export const keyOf = (i) => String(Math.floor(i / 12)).padStart(2, "0") + "." + ((i % 12) + 1);
@@ -34,7 +34,7 @@ export function myLedgerData(list, acc, S, E) {
   return {
     ok: hasBefore, hasPeriod,
     bs: { A: bs.A, L: bs.L, Q: bs.eq },
-    pl: { rev: t.rev1, exp: t.exp1, p1: t.p1, in2: t.in2, tax: t.tax, life: t.life, net: t.net },
+    pl: { rev: t.rev1, exp: t.exp1, p1: t.p1, in2: t.in2, tax: t.tax, fam: t.fam, life: t.life, net: t.net },
     cf: { open, op: cf.g.op, inv: cf.g.inv, fin: cf.g.fin, end }
   };
 }

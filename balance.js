@@ -1,14 +1,14 @@
 // 月末の残高合わせ（手順I11m）：実際の残高を入れると、差額の仕訳（種別：残高合わせ）を作る
-import { askPost, sameEntry } from "./confirm.js?v=0.2I72";
-import { closeMeta, closePartyId } from "./closemeta.js?v=0.2I72";
-import { loadDraft, saveDraft, clearDraft } from "./draft.js?v=0.2I72";
-import { allocOf } from "./subbal.js?v=0.2I72";
-import { prefillPoints } from "./subcore.js?v=0.2I72";
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I72";
-import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I72";
+import { askPost, sameEntry } from "./confirm.js?v=0.2I73";
+import { closeMeta, closePartyId } from "./closemeta.js?v=0.2I73";
+import { loadDraft, saveDraft, clearDraft } from "./draft.js?v=0.2I73";
+import { allocOf } from "./subbal.js?v=0.2I73";
+import { prefillPoints } from "./subcore.js?v=0.2I73";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, isClosed } from "./state.js?v=0.2I73";
+import { $, esc, yen, hk, ymd, parseAmount, shiftMonth, monthOf, WD, openModal, closeModal, showError } from "./util.js?v=0.2I73";
 import { doc, getDoc, setDoc, writeBatch, deleteField, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { prefillRows } from "./tickets.js?v=0.2I72";
-import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I72";
+import { prefillRows } from "./tickets.js?v=0.2I73";
+import { SNAP_DEFS, normSnap, openSnapshotFor } from "./breakdown.js?v=0.2I73";
 
 const accByNo = (no) => state.accounts.find((a) => a.no === no);
 export const DEFAULT_NOS = [1, 2, 21, 24];

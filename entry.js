@@ -1,35 +1,35 @@
 // 記帳画面（入力欄と仕訳の一覧）
-import { askPost } from "./confirm.js?v=0.2I72";
-import { subBalances, ASK_NOS } from "./subbal.js?v=0.2I72";
-import { listFor, activeFor, subName, taxFor } from "./subcore.js?v=0.2I72";
-import { addSub } from "./subaccounts.js?v=0.2I72";
-import { loadAssets, state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I72";
-import { downloadFullBackup } from "./backup.js?v=0.2I72";
-import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I72";
-import { printSelectedOnly } from "./print.js?v=0.2I72";
-import { openBulkEdit } from "./bulkedit.js?v=0.2I72";
-import { renderSideBal } from "./sidebal.js?v=0.2I72";
-import { renderSideBud } from "./sidebud.js?v=0.2I72";
-import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I72";
-import { savePatterns } from "./patsettings.js?v=0.2I72";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I72";
-import { sameAsLast } from "./inputhist.js?v=0.2I72";
-import { kindChip, isMonthEndVoucher, isLastDayOfMonth, MONTHEND_KINDS } from "./kinds.js?v=0.2I72";
+import { askPost } from "./confirm.js?v=0.2I73";
+import { subBalances, ASK_NOS } from "./subbal.js?v=0.2I73";
+import { listFor, activeFor, subName, taxFor } from "./subcore.js?v=0.2I73";
+import { addSub } from "./subaccounts.js?v=0.2I73";
+import { loadAssets, state, col, db, loadParties, loadVouchers, fetchMonthVouchers, loadRecurring, loadAllVouchers } from "./state.js?v=0.2I73";
+import { downloadFullBackup } from "./backup.js?v=0.2I73";
+import { renderDeprBanner, askDeprChange, afterDeprEdit } from "./assets.js?v=0.2I73";
+import { printSelectedOnly } from "./print.js?v=0.2I73";
+import { openBulkEdit } from "./bulkedit.js?v=0.2I73";
+import { renderSideBal } from "./sidebal.js?v=0.2I73";
+import { renderSideBud } from "./sidebud.js?v=0.2I73";
+import { attachHist, loadInputHist, recordInput } from "./histui.js?v=0.2I73";
+import { savePatterns } from "./patsettings.js?v=0.2I73";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I73";
+import { sameAsLast } from "./inputhist.js?v=0.2I73";
+import { kindChip, isMonthEndVoucher, isLastDayOfMonth, MONTHEND_KINDS } from "./kinds.js?v=0.2I73";
 export const SAME_REASONS = [["alloc", "家事按分（生活で払った費用の事業分を、経費にする）"], ["allocback", "按分のやり直し・戻し"], ["bizlife", "事業と生活の付け替え"], ["asset", "固定資産の事業への用途変更"], ["taxoff", "税の充当（還付金・過誤納金を納付に充てる）"], ["taxrate", "税率の付け替え（8%・10%の訂正）"], ["cancel", "返品・値引き・取消"], ["party", "分野・取引先の付け替え"], ["yearend", "期末の調整（事業割合の改定など）"], ["other", "その他（自分で理由を書く。書かなくても登録できます）"]];
-import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I72";
-import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I72";
-import { renderRecBanner } from "./recurring.js?v=0.2I72";
-import { renderSalesBanner } from "./salesbook.js?v=0.2I72";
-import { askClosedConfirm } from "./monthend.js?v=0.2I72";
-import { isClosed } from "./state.js?v=0.2I72";
+import { ensureCal, bandHtml, importCalendar, importedAt } from "./calendar.js?v=0.2I73";
+import { isBizExpense, newShoNo, renderShoView, renderShoBanner } from "./shoken.js?v=0.2I73";
+import { renderRecBanner } from "./recurring.js?v=0.2I73";
+import { renderSalesBanner } from "./salesbook.js?v=0.2I73";
+import { askClosedConfirm } from "./monthend.js?v=0.2I73";
+import { isClosed } from "./state.js?v=0.2I73";
 import { $, esc, norm, hk, yen, parseAmount, WD, ymd, monthOf, shiftMonth, firstDayOf, accChip, openModal, closeModal }
-  from "./util.js?v=0.2I72";
-import { candidates, relevantNos } from "./settle.js?v=0.2I72";
-import { createCombo } from "./combo.js?v=0.2I72";
-import { listTickets, ticketById } from "./tickets.js?v=0.2I72";
+  from "./util.js?v=0.2I73";
+import { candidates, relevantNos } from "./settle.js?v=0.2I73";
+import { createCombo } from "./combo.js?v=0.2I73";
+import { listTickets, ticketById } from "./tickets.js?v=0.2I73";
 import { doc, getDoc, setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, increment, arrayUnion, deleteField }
   from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I72";
+import { patternsOf, sortPatterns, describePattern, addPattern, fromTemplate } from "./patterns.js?v=0.2I73";
 
 // ---------- 候補の作り方 ----------
 // 印（定期支払の目印）の意味。マウスを重ねると出る案内に使う

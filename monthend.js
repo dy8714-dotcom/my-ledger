@@ -1,27 +1,27 @@
 // 月末（手順I3）：金融資産の評価替え
-import { presetSalesPre } from "./salesbook.js?v=0.2I72";
-import { computeBreakdown } from "./breakdown.js?v=0.2I72";
-import { askPost, sameEntry } from "./confirm.js?v=0.2I72";
-import { closeMeta, blankClosing, fillBlankClosing } from "./closemeta.js?v=0.2I72";
-import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I72";
-import { pendingDrafts } from "./assets.js?v=0.2I72";
-import { monthStatus, carriedIn } from "./recurring.js?v=0.2I72";
-import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I72";
-import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I72";
+import { presetSalesPre } from "./salesbook.js?v=0.2I73";
+import { computeBreakdown } from "./breakdown.js?v=0.2I73";
+import { askPost, sameEntry } from "./confirm.js?v=0.2I73";
+import { closeMeta, blankClosing, fillBlankClosing } from "./closemeta.js?v=0.2I73";
+import { state, col, db, loadAllVouchers, loadVouchers, fetchMonthVouchers, loadClosings, isClosed, loadAssets } from "./state.js?v=0.2I73";
+import { pendingDrafts } from "./assets.js?v=0.2I73";
+import { monthStatus, carriedIn } from "./recurring.js?v=0.2I73";
+import { downloadFullBackup, makeCopy, saveBackupToDrive } from "./backup.js?v=0.2I73";
+import { $, esc, yen, ymd, hk, shiftMonth, monthOf, WD, showError } from "./util.js?v=0.2I73";
 import { doc, getDocs, writeBatch, setDoc, deleteField, serverTimestamp, arrayUnion } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { presetSalary } from "./salary.js?v=0.2I72";
-import { isPre, warnOn, setWarn, evalFound, preBannerHtml } from "./preimport.js?v=0.2I72";
-import { schedule, listBnpl, reloadBnpl } from "./bnpl.js?v=0.2I72";
-import { prepaidList } from "./settle.js?v=0.2I72";
-import { loadDraft, saveDraft, clearDraft } from "./draft.js?v=0.2I72";
-import { allocOf } from "./subbal.js?v=0.2I72";
-import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I72";
-import { loadLoans, openPayments } from "./payments.js?v=0.2I72";
-import { pendingForMonth } from "./paycore.js?v=0.2I72";
-import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I72";
-import { renderCheck } from "./check.js?v=0.2I72";
-import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I72";
-import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I72";
+import { presetSalary } from "./salary.js?v=0.2I73";
+import { isPre, warnOn, setWarn, evalFound, preBannerHtml } from "./preimport.js?v=0.2I73";
+import { schedule, listBnpl, reloadBnpl } from "./bnpl.js?v=0.2I73";
+import { prepaidList } from "./settle.js?v=0.2I73";
+import { loadDraft, saveDraft, clearDraft } from "./draft.js?v=0.2I73";
+import { allocOf } from "./subbal.js?v=0.2I73";
+import { renderAdjust, adjustStatus, loadAdjustCfg } from "./balance.js?v=0.2I73";
+import { loadLoans, openPayments } from "./payments.js?v=0.2I73";
+import { pendingForMonth } from "./paycore.js?v=0.2I73";
+import { accrualOpts, payeeName, mdOf } from "./accrual.js?v=0.2I73";
+import { renderCheck } from "./check.js?v=0.2I73";
+import { renderAlloc, allocStatus } from "./alloc.js?v=0.2I73";
+import { mIdx, mKey, closeBlockers, reopenBlockers, reopenPlan, closePlan } from "./monthorder.js?v=0.2I73";
 
 const EVAL_NOS = [26, 27, 28, 29, 30]; // 評価替えの対象（金融資産）
 // 評価益・評価損の科目：仮想通貨＝80/81、そのほか（株）＝82/83

@@ -1,11 +1,13 @@
 // B/S（貸借対照表）と P/L（損益計算書）。月ごとに、前月・昨年の同じ月・好きな月と比べられる
-import { subName, listFor, FOOD_NOS } from "./subcore.js?v=0.2I72";
-import { computeBreakdown } from "./breakdown.js?v=0.2I72";
-import { loadLoans } from "./payments.js?v=0.2I72";
-import { state, loadAllVouchers } from "./state.js?v=0.2I72";
-import { $, esc, yen, accChip, shiftMonth, showError } from "./util.js?v=0.2I72";
-import { computeTrial, equityParts } from "./trial.js?v=0.2I72";
-import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I72";
+import { subName, listFor, FOOD_NOS } from "./subcore.js?v=0.2I73";
+import { computeBreakdown } from "./breakdown.js?v=0.2I73";
+import { loadLoans } from "./payments.js?v=0.2I73";
+import { loanSchedule } from "./loancore.js?v=0.2I73";
+import { loanPaidMap } from "./paycore.js?v=0.2I73";
+import { state, loadAllVouchers } from "./state.js?v=0.2I73";
+import { $, esc, yen, ymd, monthOf, accChip, shiftMonth, showError } from "./util.js?v=0.2I73";
+import { computeTrial, equityParts } from "./trial.js?v=0.2I73";
+import { isSalAcc, getNoSal, setNoSal, noSalBox } from "./nosal.js?v=0.2I73";
 
 const idxOf = (m) => { const [y, mm] = m.split(".").map((x) => parseInt(x, 10)); return y * 12 + (mm - 1); };
 export const keyOf = (idx) => String(Math.floor(idx / 12)).padStart(2, "0") + "." + ((idx % 12) + 1);
@@ -71,7 +73,8 @@ export function bsIndicators(list, accountsById, X) {
   const y0 = X - (X % 12);
   let first = X;
   list.forEach((v) => { const mi = idxOf(v.month); if (mi >= y0 && mi < first) first = mi; });
-  const life = plCalc(list, accountsById, y0, X, "all", false).t.life / (X - first + 1);
+  const lt = plCalc(list, accountsById, y0, X, "all", false).t;
+  const life = (lt.life + lt.fam) / (X - first + 1); // 家族へ渡す分（76）も、出ていくお金なので含める
   const rate = (n, d) => (d > 0 ? n / d : null);
   return {
     monthly, debt,
@@ -128,13 +131,44 @@ export function plCalc(list, accountsById, S, E, scope, noSal = false) {
   t.rev1 = sum(1, "revenue"); t.exp1 = sum(1, "expense"); t.p1 = t.rev1 - t.exp1;
   t.in2 = sum(2); t.pre = t.p1 + t.in2;
   t.tax = sum(3); t.take = t.pre - t.tax;
-  t.life = sum(4); t.save = t.take - t.life;
+  // 76 家計費（生活費支給）は、手取りの前に引く（Ⅳ）。生活費（Ⅴ）には入れない
+  t.fam = Object.values(items[4]).filter((x) => x.a.no === 76).reduce((s, x) => s + x.amt, 0);
+  t.take -= t.fam; t.life = sum(4) - t.fam; t.save = t.take - t.life;
   t.g5 = sum(5, "revenue"); t.l5 = sum(5, "expense");
   t.in2 = sum(2); t.v5 = t.g5 - t.l5;
   t.net = t.save + t.v5;
   t.dep = dep; t.int = int; t.ebitda = t.p1 + dep + int;
   return { items, t };
 }
+
+// 借入返済（44〜47の借方）。今月とこの先の、まだ払っていない分は返済表の予定額を足す。戻り値 { amt, plan }（plan は予定の分）
+export function repayIn(list, accountsById, loans, S, E, nowIdx) {
+  const paid = loanPaidMap(list);
+  let amt = 0, plan = 0;
+  for (let mi = S; mi <= E; mi++) {
+    const m = keyOf(mi), loose = {}, sched = {};
+    list.forEach((v) => {
+      if (v.deleted || idxOf(v.month) !== mi) return;
+      const linked = (v.payLinks || []).some((p) => p && p.loanId);
+      (v.lines || []).forEach((l) => {
+        const a = accountsById[l.accId];
+        if (!a || !DEBT.includes(a.no) || l.side !== "debit") return;
+        amt += l.amount || 0;
+        if (!linked) loose[a.id] = (loose[a.id] || 0) + (l.amount || 0);
+      });
+    });
+    if (mi < nowIdx) continue;
+    (loans || []).forEach((l) => {
+      if (paid.has(l.id + "|" + m)) return;
+      const r = loanSchedule(l).find((x) => x.month === m);
+      if (r && r.pay > 0) sched[l.accId] = (sched[l.accId] || 0) + r.pay;
+    });
+    // 返済表を通さずに記帳した返済は、同じ科目の予定から差し引く（二重に引かないように）
+    Object.keys(sched).forEach((k) => { const x = Math.max(0, sched[k] - (loose[k] || 0)); plan += x; });
+  }
+  return { amt: amt + plan, plan };
+}
+let plReal = false;
 
 // 科目の補助科目の行。3つの列のどれかに金額があるものだけ。指定のない分は「未分類」。補助科目が1つもなければ []
 export function subRows(cols, stg, a) {
@@ -369,15 +403,17 @@ function drawBS(list) {
 // ===== P/L =====
 export async function renderPL() {
   const list = await load("pl");
-  if (list) drawPL(list);
+  if (!list) return;
+  try { await loadLoans(); } catch (err) { showError("返済表を読み込めませんでした：" + (err.code || err.message)); }
+  if (state.tab === "pl") drawPL(list);
 }
 
 const STAGES = [
   [1, "Ⅰ 事業", "売上 − 事業の経費"],
   [2, "Ⅱ 給与・その他の収入", ""],
   [3, "Ⅲ 税金・社会保険", ""],
-  [4, "Ⅳ 生活費", "事業以外の経費"],
-  [5, "Ⅴ 評価・特別損益", "評価益はプラス、評価損はマイナス"]
+  [4, "Ⅴ 生活費", "事業以外の経費（76は除く）"],
+  [5, "Ⅵ 評価・特別損益", "評価益はプラス、評価損はマイナス"]
 ];
 
 export function plColumns(list, accountsById, st) {
@@ -386,6 +422,8 @@ export function plColumns(list, accountsById, st) {
   const ns = st.noSal === undefined ? false : st.noSal;
   return [plCalc(list, accountsById, X, X, st.scope, ns), plCalc(list, accountsById, Y, Y, st.scope, ns), plCalc(list, accountsById, y0, X, st.scope, ns)];
 }
+
+const isFam = (a) => a.no === 76;
 
 function drawPL(list) {
   const st = stOf();
@@ -401,10 +439,10 @@ function drawPL(list) {
   };
   const hide0 = flag("pl-hide0", false);
   // 科目の行。kind を指定すると、収益だけ・費用だけに分ける。「0の項目を隠す」は、当月が0の行を省く（合計はそのまま）
-  const rowsOf = (stg, kind) => {
+  const rowsOf = (stg, kind, only) => {
     const ids = new Set();
     cols.forEach((cl) => Object.keys(cl.items[stg]).forEach((k) => ids.add(k)));
-    return [...ids].map((id) => state.accountsById[id]).filter((a) => !kind || a.kind === kind).sort((a, b) => a.no - b.no).map((a) => {
+    return [...ids].map((id) => state.accountsById[id]).filter((a) => (!kind || a.kind === kind) && (!only || only(a))).sort((a, b) => a.no - b.no).map((a) => {
       const v = cols.map((cl) => ((cl.items[stg][a.id] || {}).amt || 0));
       if ((!v[0] && !v[1] && !v[2]) || (hide0 && !v[0])) return "";
       const lk = (html) => link(a.id, keyOf(X), keyOf(X), html);
@@ -425,9 +463,22 @@ function drawPL(list) {
       + (cols.some((c) => c.t.int) ? mk("　＋ 支払利息を足し戻す", (c) => c.t.int, "ebadd") : "")
       + mk("減価償却前の利益（EBITDA）", (c) => c.t.ebitda, "sub ebitda"))
     + grp(...STAGES[1]) + rowsOf(2) + mk("給与・その他の収入 計", (c) => c.t.in2, "sub") + mk("税引前の収入 計（Ⅰ＋Ⅱ）", (c) => c.t.pre, "sub")
-    + grp(...STAGES[2]) + rowsOf(3) + mk("税金・社会保険 計", (c) => c.t.tax, "sub") + mk("手取り（Ⅰ＋Ⅱ−Ⅲ）", (c) => c.t.take, "sub");
-  const right = grp(...STAGES[3]) + rowsOf(4) + mk("生活費 計", (c) => c.t.life, "sub") + mk("貯蓄に回せる額（手取り−生活費）", (c) => c.t.save, "sub")
-    + grp(5, "Ⅴ 評価・特別損益", "益 − 損")
+    + grp(...STAGES[2]) + rowsOf(3) + mk("税金・社会保険 計", (c) => c.t.tax, "sub")
+    + grp(4, "Ⅳ 家計費（生活費支給）") + rowsOf(4, null, isFam) + mk("手取り（Ⅰ＋Ⅱ−Ⅲ−Ⅳ）", (c) => c.t.take, "sub");
+  // 実質の貯蓄：貯蓄に回せる額から借入返済を引いた参考の額（損益には入れない）。全体で、給与面を除かないときだけ
+  const canReal = st.scope === "all" && !st.noSal;
+  let real = "";
+  if (canReal) {
+    const now = idxOf(monthOf(ymd(new Date())));
+    const rp = [[X, X], [Y, Y], [y0, X]].map(([s, e]) => repayIn(list, state.accountsById, state.loans, s, e, now));
+    const v = rp.map((r, i) => cols[i].t.save - r.amt);
+    const yoy = (i) => (rp[i].plan ? `<span class="plplan">予定</span>` : "");
+    const pb = `<button type="button" class="pltg plrealbtn" aria-expanded="${plReal}" aria-label="借入返済を考慮した額を${plReal ? "閉じる" : "開く"}">${plReal ? "−" : "＋"}</button>`;
+    real = `<tr class="sub"><td>${pb}貯蓄に回せる額（手取り−生活費）</td><td class="r num" style="font-weight:700">${num(cols[0].t.save)}</td><td class="r num muted2">${num(cols[1].t.save)}</td><td class="r num">${dif(cols[0].t.save - cols[1].t.save)}</td><td class="r num">${num(cols[2].t.save)}</td></tr>` +
+      (plReal ? `<tr class="plsub plreal"><td>実質貯蓄に回せる額（借入金考慮）<div class="note">借入返済 ${rp.map((r) => yen(r.amt)).join("／")} を引いた参考の額</div></td><td class="r num">${num(v[0])}${yoy(0)}</td><td class="r num muted2">${num(v[1])}${yoy(1)}</td><td class="r num">${dif(v[0] - v[1])}</td><td class="r num">${num(v[2])}${yoy(2)}</td></tr>` : "");
+  }
+  const right = grp(...STAGES[3]) + rowsOf(4, null, (a) => !isFam(a)) + mk("生活費 計", (c) => c.t.life, "sub") + (real || mk("貯蓄に回せる額（手取り−生活費）", (c) => c.t.save, "sub"))
+    + grp(5, "Ⅵ 評価・特別損益", "益 − 損")
     + rowsOf(5, "revenue") + mk("評価・特別益 計", (c) => c.t.g5, "sub")
     + rowsOf(5, "expense") + mk("評価・特別損失 計", (c) => c.t.l5, "sub")
     + mk("評価・特別損益 計（益−損）", (c) => c.t.v5, "sub")
@@ -454,7 +505,7 @@ function drawPL(list) {
       ${thead(false)}<tbody>${left + right}</tbody></table></div></section>
     <div class="plprint">${half(left)}${half(right)}</div>
     ${crossHtml(cols[0])}
-    <div class="note" style="margin-top:8px">事業の経費＝仕訳の「事業」印が付いた経費。生活費＝それ以外の経費。金額をクリックすると元帳に移ります。</div>`;
+    <div class="note" style="margin-top:8px">事業の経費＝仕訳の「事業」印が付いた経費。家計費＝76（家族へ渡す分）。生活費＝それ以外の経費。金額をクリックすると元帳に移ります。</div>`;
 
   const nb = document.querySelector("#view input[data-nosal]");
   if (nb) nb.addEventListener("change", () => { setNoSal(nb.checked); drawPL(list); });
@@ -464,7 +515,8 @@ function drawPL(list) {
     $("pl-openall").addEventListener("click", () => { subIds.forEach((id) => plOpen.add(id)); drawPL(list); });
     $("pl-closeall").addEventListener("click", () => { plOpen.clear(); drawPL(list); });
   }
-  $("view").querySelectorAll(".pltg").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.tg; if (plOpen.has(id)) plOpen.delete(id); else plOpen.add(id); drawPL(list); }));
+  $("view").querySelectorAll(".pltg[data-tg]").forEach((b) => b.addEventListener("click", () => { const id = b.dataset.tg; if (plOpen.has(id)) plOpen.delete(id); else plOpen.add(id); drawPL(list); }));
+  $("view").querySelectorAll(".plrealbtn").forEach((b) => b.addEventListener("click", () => { plReal = !plReal; drawPL(list); }));
   $("pl-hide0").addEventListener("change", (e) => { putFlag("pl-hide0", e.target.checked); drawPL(list); });
   $("st-scope").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-scope]");
@@ -479,11 +531,12 @@ function drawPL(list) {
       cols.forEach((cl) => Object.keys(cl.items[stg]).forEach((k) => ids.add(k)));
       [...ids].map((id) => state.accountsById[id]).sort((a, b) => a.no - b.no).forEach((a) => {
         const v = cols.map((cl) => ((cl.items[stg][a.id] || {}).amt || 0));
-        if (v[0] || v[1] || v[2]) L.push([q(name), q(a.no + " " + a.name), v[0], v[1], v[0] - v[1], v[2]].join(","));
-        subRows(cols, stg, a).forEach((r) => L.push([q(name), q(a.no + " " + a.name + "／" + r.name), r.v[0], r.v[1], r.v[0] - r.v[1], r.v[2]].join(",")));
+        const sn = isFam(a) ? "Ⅳ 家計費（生活費支給）" : name;
+        if (v[0] || v[1] || v[2]) L.push([q(sn), q(a.no + " " + a.name), v[0], v[1], v[0] - v[1], v[2]].join(","));
+        subRows(cols, stg, a).forEach((r) => L.push([q(sn), q(a.no + " " + a.name + "／" + r.name), r.v[0], r.v[1], r.v[0] - r.v[1], r.v[2]].join(",")));
       });
     });
-    [["事業の収益", "rev1"], ["事業の経費", "exp1"], ["事業利益", "p1"], ["物の減価償却費", "dep"], ["事業の支払利息", "int"], ["EBITDA", "ebitda"], ["給与・その他の収入", "in2"], ["税引前の収入", "pre"], ["税金・社会保険", "tax"], ["手取り", "take"], ["生活費", "life"], ["貯蓄に回せる額", "save"], ["評価・特別益", "g5"], ["評価・特別損失", "l5"], ["評価・特別損益", "v5"], ["当期純損益", "net"]]
+    [["事業の収益", "rev1"], ["事業の経費", "exp1"], ["事業利益", "p1"], ["物の減価償却費", "dep"], ["事業の支払利息", "int"], ["EBITDA", "ebitda"], ["給与・その他の収入", "in2"], ["税引前の収入", "pre"], ["税金・社会保険", "tax"], ["家計費（生活費支給）", "fam"], ["手取り", "take"], ["生活費", "life"], ["貯蓄に回せる額", "save"], ["評価・特別益", "g5"], ["評価・特別損失", "l5"], ["評価・特別損益", "v5"], ["当期純損益", "net"]]
       .forEach(([n, k]) => L.push([q("小計"), q(n), cols[0].t[k], cols[1].t[k], cols[0].t[k] - cols[1].t[k], cols[2].t[k]].join(",")));
     return L;
   }, "P-L");

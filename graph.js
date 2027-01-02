@@ -1,8 +1,8 @@
 // グラフ：B/S・P/L・C/F を、本帳簿（事業だけ）／マイ帳簿（生活を含む）で、年・月、前年・前月と比べて見る
-import { state, loadAllVouchers, loadAssets } from "./state.js?v=0.2I72";
-import { $, esc, yen, showError } from "./util.js?v=0.2I72";
-import { loadHoncho } from "./honcho.js?v=0.2I72";
-import { periodsOf, myLedgerData, honchoData, keyOf, labelOf, idxOf } from "./graphcore.js?v=0.2I72";
+import { state, loadAllVouchers, loadAssets } from "./state.js?v=0.2I73";
+import { $, esc, yen, showError } from "./util.js?v=0.2I73";
+import { loadHoncho } from "./honcho.js?v=0.2I73";
+import { periodsOf, myLedgerData, honchoData, keyOf, labelOf, idxOf } from "./graphcore.js?v=0.2I73";
 
 const CUR = "#257de0", CMP = "#a9c4e8", POS = "#00b894", NEG = "#ec4647", LIAB = "#f47230", EQ = "#00b894", INK = "#444", GRID = "#e7e7e7";
 const W = 300, H = 210, PL = 8, PR = 8, PT = 18, PB = 30;
@@ -102,8 +102,8 @@ export async function renderGraph() {
   const bsItems = [["資産", cur.bs.A, cmp && cmp.bs.A], ["負債", cur.bs.L, cmp && cmp.bs.L], ["純資産", cur.bs.Q, cmp && cmp.bs.Q]];
   const plItems = g.scope === "honcho"
     ? [["売上（収入）", cur.pl.rev, cmp && cmp.pl.rev], ["経費", cur.pl.exp, cmp && cmp.pl.exp], ["事業所得", cur.pl.p1, cmp && cmp.pl.p1]]
-    : [["事業の売上", cur.pl.rev, cmp && cmp.pl.rev], ["事業の経費", cur.pl.exp, cmp && cmp.pl.exp], ["事業の利益", cur.pl.p1, cmp && cmp.pl.p1], ["給与など", cur.pl.in2, cmp && cmp.pl.in2], ["税・保険", cur.pl.tax, cmp && cmp.pl.tax], ["生活費", cur.pl.life, cmp && cmp.pl.life], ["当期純損益", cur.pl.net, cmp && cmp.pl.net]];
-  const plSvg = grouped(plItems.map(([label, c, p], k) => ({ label, cur: c, cmp: p || 0, color: k === 1 || label === "税・保険" || label === "生活費" ? LIAB : label.includes("利益") || label.includes("所得") || label.includes("純損益") ? POS : CUR })), hasC);
+    : [["事業の売上", cur.pl.rev, cmp && cmp.pl.rev], ["事業の経費", cur.pl.exp, cmp && cmp.pl.exp], ["事業の利益", cur.pl.p1, cmp && cmp.pl.p1], ["給与など", cur.pl.in2, cmp && cmp.pl.in2], ["税・保険", cur.pl.tax, cmp && cmp.pl.tax], ["家計費支給", cur.pl.fam, cmp && cmp.pl.fam], ["生活費", cur.pl.life, cmp && cmp.pl.life], ["当期純損益", cur.pl.net, cmp && cmp.pl.net]];
+  const plSvg = grouped(plItems.map(([label, c, p], k) => ({ label, cur: c, cmp: p || 0, color: k === 1 || label === "税・保険" || label === "生活費" || label === "家計費支給" ? LIAB : label.includes("利益") || label.includes("所得") || label.includes("純損益") ? POS : CUR })), hasC);
   const cfRows = g.scope === "honcho" ? [["期首の預金", cur.cf.open, cmp && cmp.cf.open], ["期末の預金", cur.cf.end, cmp && cmp.cf.end]]
     : [["期首の現金・預金", cur.cf.open, cmp && cmp.cf.open], ["営業CF", cur.cf.op, cmp && cmp.cf.op], ["投資CF", cur.cf.inv, cmp && cmp.cf.inv], ["財務CF", cur.cf.fin, cmp && cmp.cf.fin], ["期末の現金・預金", cur.cf.end, cmp && cmp.cf.end]];
   const card = (title, sub, svg, tbl, note = "") => `<div class="card gcard"><h3>${title}</h3><p class="note">${sub}</p>${svg}${tbl}${note ? `<p class="note">${note}</p>` : ""}</div>`;
